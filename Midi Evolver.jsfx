@@ -240,8 +240,6 @@ function kt_turn() local(r, g, b, chroma, gr, gg, gb, want, ah, as, hr, hg, hb, 
   );
 );
 
-// What gfx_clear wants, of the colour set now.
-function kt_clear() ( gfx_clear = floor(gfx_r * 255 + 0.5) + floor(gfx_g * 255 + 0.5) * 256 + floor(gfx_b * 255 + 0.5) * 65536; );
 
 KT_WAS = 126; KT_SHOWN = 127; // images
 function kt_copy(from, to) local(x, y, a, d, m)
@@ -932,7 +930,6 @@ function send_dyn(t) local(v, i, j, dup, ch) (
 // ================================================================ holding
 function hold_begin(t) local(sd) (
   holding = 1;
-  hold_t0 = t;
   hold_vt0 = vt + (t - bt);
   hold_fresh = 1;
   play_now ? 0 : ( (rec_on && take_live) ? 0 : origin = t );
@@ -1216,7 +1213,6 @@ function layer_role(L) (
   L == 3 ? "A looping figure that grows" :
            "High notes, now and then";
 );
-function shape_name(s) ( s == 0 ? "Build" : s == 1 ? "Swell" : s == 2 ? "Fade" : "Wander" );
 
 // The pointer is over a rectangle - and not over the message bar, which is
 // drawn last and covers anything scrolled underneath it.
