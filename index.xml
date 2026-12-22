@@ -28,6 +28,10 @@
         <changelog><![CDATA[First release. Hold a chord and it grows into music that moves - a bass, a held pad whose voices drift, repeated notes, a looping arpeggio and high sparkling notes, coming in one after another and evolving for as long as you hold the keys. Build, Swell, Fade or Wander over a pace of bars; Change sets how much the patterns themselves change; a new variation every hold, or locked to one. Each layer has its own channel, octave and level. Everything it plays is kept as a take: Drag Out saves it and shows it in the Media Explorer to drag onto a track, Insert puts it on the track (both need Midi Evolver Helper running). Not yet run in REAPER - checked in ysfx.]]></changelog>
         <source main="main">https://raw.githubusercontent.com/KallumS/Midi-Evolver/ce686b40ef4a6d2863f93e19c39acbbaa8c82210/Midi%20Evolver.jsfx</source>
       </version>
+      <version name="1.1" author="kallums" time="2026-12-22T19:47:49Z">
+        <changelog><![CDATA[Themes: Options → Theme shows the window in any of Kalibre's eleven colour themes. What a click changes now fades (Fades in the same menu turns them off). No line under a chosen button: its colour says it's chosen.]]></changelog>
+        <source main="main">https://raw.githubusercontent.com/KallumS/Midi-Evolver/fe2192e38fbf84aa51d0670e32ef1e682f95c86f/Midi%20Evolver.jsfx</source>
+      </version>
     </reapack>
 
     <reapack name="Midi Evolver Helper.lua" type="script" desc="Midi Evolver Helper">
