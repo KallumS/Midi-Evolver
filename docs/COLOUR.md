@@ -77,3 +77,11 @@ yellow.
 
 **Light controls force dark text.** Every button, chosen or not, is lettered
 in the ink `#14171C`; the body text colour would vanish on them.
+
+## In another theme
+
+The values here are the first theme's, Midnight Yellow. In the other ten
+(Options → Theme, 0010) each one is turned to the theme's as it's drawn: a
+grey along the theme's ramp by its lightness, the yellow to the theme's
+accent, any other colour keeping its hue. Write new colours from this page;
+the theme does the rest.

@@ -132,6 +132,13 @@ Everything works from the keyboard: Tab and Shift+Tab move between controls
 arrows nudge a value (Shift for finer steps), Esc lets go. Messages appear at
 the top and stay until you dismiss them.
 
+- **Options → Theme**: the window in any of Kalibre's eleven colour themes:
+  Midnight Yellow (as it always was), Violet Lime, Crimson Night, Obsidian,
+  Porcelain (the light one), Cobalt Flare, Emerald Glow, Ember Gold,
+  Frostbite, Copper Tide and Plum Gold.
+- What a click changes in the window passes from how it was to how it is,
+  instead of jumping. **Fades** in the same menu turns them off.
+
 The window follows Apple's Human Interface Guidelines as the rest of the
 family does - see [docs/apple-hig-review.md](docs/apple-hig-review.md).
 

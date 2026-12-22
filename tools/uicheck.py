@@ -357,7 +357,9 @@ def static_checks(text):
     for need, val in (("C_ACCENT", 0xFFF200), ("C_CTRL", 0xA9AFBA), ("C_GROUND", 0x23272E), ("C_INK", 0x14171C),
                       ("C_LABEL2", 0xB0B6C0), ("C_WARN_TEXT", 0xFF9E96), ("C_RING", 0xF2F4F7), ("C_TEXT", 0xDDE1E7)):
         check(cols.get(need) == val, "%s is the house #%06X" % (need, val), "found %s" % (hex(cols[need]) if need in cols else "nothing"))
-    raw = [l for l in text.split("\n") if re.search(r"\bgfx_(r|g|b|a)\s*=", l) or "gfx_set(" in l]
+    # The look (themes and fades) is the family's own block, checked by tools/lookcheck.py.
+    text_own = re.sub(r"// ==== The look.*?// ==== end of the look ====", "", text, flags=re.S)
+    raw = [l for l in text_own.split("\n") if re.search(r"\bgfx_(r|g|b|a)\s*=", l) or "gfx_set(" in l]
     raw = [l for l in raw if not re.search(r"gfx_r = \(\(c|gfx_g = \(\(\(|gfx_b = \(c|gfx_a = (1|a);|gfx_r = rr|gfx_[rgba] = (rr|gg|bb|aa);", l)]
     check(not raw, "every colour goes through setx()/setxa()", "; ".join(x.strip() for x in raw[:3]))
     check("want_all_kb" not in text, "options:want_all_kb is not set (Space stays REAPER's)")
@@ -371,9 +373,12 @@ def static_checks(text):
     # @gfx writes sliders through set_slider(N, ...), or set_slider(base + L, ...) for a layer's row
     direct = {int(n) for n in re.findall(r"set_slider\((\d+),", gfx)}
     rows = {int(n) + L for n in re.findall(r"set_slider\((\d+) \+ L,", gfx) for L in range(5)}
-    missing = [n for n in sliders if n not in direct | rows]
+    # Options reaches the theme and fades through kt_took()
+    m = re.search(r"function kt_took\(.*?\n\);", text, re.S)
+    look = {int(n) for n in re.findall(r"slider(\d+) = .*?sliderchange\(slider\1\)", m.group(0))} if m and "kt_took(" in gfx else set()
+    missing = [n for n in sliders if n not in direct | rows | look]
     check(not missing, "every slider has a control in the window", "missing: %s" % missing)
-    disp = [n for n in sliders if not re.search(r"n == %d \? \( slider%d = v; sliderchange\(slider%d\); \)" % (n, n, n), gfx)]
+    disp = [n for n in sliders if n not in look and not re.search(r"n == %d \? \( slider%d = v; sliderchange\(slider%d\); \)" % (n, n, n), gfx)]
     check(not disp, "set_slider names every slider it writes (so REAPER sees the change)", "%s" % disp)
     hidden = [n for n in re.findall(r"^slider\d+:[^>]*>(.)", text, re.M) if n != "-"]
     check(not hidden, "every slider is hidden from REAPER's slider panel (the window is the only surface)")
@@ -558,8 +563,8 @@ def run_window(host, jsfx, cols, shots):
     check(order == ORDER_FRESH, "Tab order is reading order, every control named (fresh)", "got %s" % order)
     check(bar_text(f).startswith("Hold a chord and let it grow"), "what to do is said at the top of the window",
           bar_text(f))
-    check(ink_bar(f, cols, 101) is True, "the chosen shape carries an ink bar as well as the yellow")
-    check(ink_bar(f, cols, 102) is False, "an unchosen shape carries no ink bar")
+    check(ink_bar(f, cols, 101) is False, "the chosen shape carries no bar: the accent says it")
+    check(ink_bar(f, cols, 102) is False, "nor does an unchosen one")
     last = max(c["y"] + c["h"] for c in f.focus)
     below = [t["s"] for t in f.texts if t["y"] > last]
     check(not below, "nothing is written below the last row of controls (no footer)", ", ".join(below))
@@ -721,8 +726,8 @@ def run_window(host, jsfx, cols, shots):
     u.frame(2)
     f = u.look()
     check(f.v["rec_on"] == 1, "Record starts recording")
-    check(ink_bar(f, cols, 120) is True and any(t["s"] == "Recording" for t in f.texts),
-          "... its button reads Recording, in the accent with the ink bar")
+    check(any(t["s"] == "Recording" for t in f.texts),
+          "... its button reads Recording")
     frame_rules(f, "recording", cols)
     u.tab_to(120)
     u.key("ret")

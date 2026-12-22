@@ -189,7 +189,7 @@ Its rules are this window's ([0008](docs/decisions/0008-the-window-follows-apple
   that is off; `C_WARN_TEXT` for a warning in words, never the house red;
 - the ground is the house `#23272E` (AutoCC's is darker; COLOUR.md wins);
 - every control registers with `focus_mark` in reading order and starts
-  its hint with its own name; a chosen button carries the ink bar;
+  its hint with its own name; a chosen button is told by its colour (0010);
 - messages at the top until Dismiss (Clear's has Undo beside it), never on
   a timer; text wraps, never "…";
 - the layout needs `LAYOUT_W` (400) points across; a layer row puts its
@@ -301,3 +301,14 @@ new `<version>` to `index.xml` with every `<source>` pinned to that commit's
 hash, check each raw URL returns 200, and commit that separately. Never edit
 an existing `<version>`. Bump `version:` in the JSFX and `@version` in the
 helper to match.
+
+## Themes and fades
+
+The window is drawn in one of eleven themes, chosen in Options → Theme (0010),
+and what a click changes fades. The `kt_…` functions hold both. Colours stay
+written in the house scheme and are turned as they're set, so **every new
+`gfx_set` or `gfx_r = …` goes through the function that ends with
+`kt_turn()`**. `kt_begin()` starts a frame and `kt_end()` ends it; images 126
+and 127 are theirs. New sliders go after Theme and Fades. `kt_host` set by the
+host (Kalibre) means it does both itself. The code is the same in the whole
+family: change it everywhere or nowhere.

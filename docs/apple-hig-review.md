@@ -26,9 +26,9 @@ the check failed.
 | Item | Guideline (paraphrased) | Verdict | Here |
 | --- | --- | --- | --- |
 | ACC-01 | Familiar interactions, the same everywhere | met | AutoCC's controls, keys and words; the family's message bar |
-| ACC-02 | Never one sense or channel only | met | A chosen button carries an ink bar; a ticked layer a tick; a playing layer the words "— playing" as well as its yellow bar |
+| ACC-02 | Never one sense or channel only | by choice | A chosen button is told by its colour (0010); a ticked layer a tick; a playing layer the words "— playing" as well as its yellow bar |
 | ACC-06 | Text can be enlarged to at least 200% | met | Options → Interface Size, 100–200% |
-| ACC-07 | Icons and marks grow with the text | met | The tick, the ink bar, the curves' line weight through `ui_s` |
+| ACC-07 | Icons and marks grow with the text | met | The tick, the curves' line weight through `ui_s` |
 | ACC-08 | macOS type: 13 pt by default, never below 10 | met | 13 and 14 pt, nothing smaller (checked) |
 | ACC-10 | Minimum contrast; 7:1 aimed for small text | met | Every line of text 7:1 (checked); dimmed words only on a control that is off (Apple exempts them) |
 | ACC-11 | Contrast for marks too | met | Field edges, entry marks, the energy curve, notes: 3:1 or more on what they sit on (checked) |
