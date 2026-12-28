@@ -286,7 +286,9 @@ against the mock (the helper); only REAPER can confirm:
 
 | | |
 | --- | --- |
-| 1.0 | First version, 2026-10-21, on `claude/jsfx-evolving-midi-motion-x4zzwq`. Five layers, four shapes, the recorder, the helper. **Not yet run in REAPER.** |
+| 1.0 | First version, 2026-10-21. Five layers, four shapes, the recorder, the helper. **Not yet run in REAPER.** |
+| 1.1 | Kalibre's themes, and what a click changes fades (0010), 2026-12-22. **Not yet run in REAPER.** |
+| 1.3 | Twenty themes (1.2 had twenty-one, the same day), 2026-12-28. **Not yet run in REAPER.** |
 
 **Ideas raised but not started** - the user decides which, if any: a scale
 or key to draw colour tones from instead of the held notes; more layers
