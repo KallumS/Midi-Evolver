@@ -319,7 +319,7 @@ class UI:
 
 NAMES = {110: "Options", 113: "Dismiss", 114: "Undo", 101: "Build", 102: "Swell", 103: "Fade", 104: "Wander",
          105: "Panic", 1: "Pace", 2: "Change", 3: "Start", 4: "Peak", 5: "Feel", 6: "Variation",
-         120: "Record", 121: "Clear", 122: "Drag Out", 123: "Insert", 124: "Place Take",
+         120: "Record", 121: "Clear", 122: "Drag Out", 123: "Insert", 124: "Place Take", 125: "Insert On",
          130: "Keys From", 131: "Held Keys", 132: "Sustain Pedal", 133: "Dynamics"}
 LAYERS = ["Bass", "Pad", "Pulse", "Arpeggio", "Sparkle"]
 for _i, _n in enumerate(LAYERS):
@@ -338,12 +338,12 @@ for _n in LAYERS:
     ROWS += ["%s on/off" % _n, "%s Channel" % _n, "%s Octave" % _n, "%s Level" % _n]
 EVOLUTION = ["Build", "Swell", "Fade", "Wander", "Panic", "Pace", "Change", "Start", "Peak", "Feel", "Variation"]
 MIDI = ["Keys From", "Held Keys", "Sustain Pedal", "Dynamics"]
-ORDER_FRESH = ["Options"] + EVOLUTION + ROWS + ["Record", "Place Take"] + MIDI
-ORDER_TAKE = ["Dismiss", "Options"] + EVOLUTION + ROWS + ["Record", "Clear", "Drag Out", "Insert", "Place Take"] + MIDI
+ORDER_FRESH = ["Options"] + EVOLUTION + ROWS + ["Record", "Insert On", "Place Take"] + MIDI
+ORDER_TAKE = ["Dismiss", "Options"] + EVOLUTION + ROWS + ["Record", "Clear", "Drag Out", "Insert", "Insert On", "Place Take"] + MIDI
 
 
 # ---------------------------------------------------------------- static checks
-G_NAMES = ["MAGIC", "HEART", "REQ", "KIND", "TRACK", "QN0", "COUNT", "TEMPO", "NUM", "DEN", "PLACE", "DONE",
+G_NAMES = ["MAGIC", "HEART", "REQ", "KIND", "TRACK", "QN0", "COUNT", "TEMPO", "NUM", "DEN", "PLACE", "TARGET", "DONE",
            "RESULT", "LEN", "INST", "DONEINST", "MSGLEN", "MSG", "EVENTS"]
 
 
@@ -409,6 +409,8 @@ def static_checks(text):
         ("pitch slots", const("snd_base"), 16 * 128), ("output", const("oq_base"), const("OQ_MAX") * 4 + 4),
         ("input", const("ev_base"), const("EV_MAX") * 4), ("focus", const("focus_base"), const("FOCUS_MAX") * const("FOCUS_W")),
         ("live view", const("roll_base"), const("ROLL_MAX") * 5), ("take", const("rec_base"), const("REC_MAX") * 4),
+        ("passed keys", const("thru_base"), 128), ("settling", const("pre_base"), const("PRE_MAX") * 4),
+        ("take's open notes", const("open_base"), 16 * 128), ("take put aside", const("bak_base"), const("REC_MAX") * 4),
     ]
     ok = all(r[1] is not None and r[2] for r in regions)
     clash = []
@@ -696,6 +698,7 @@ def run_window(host, jsfx, cols, shots):
     u.key("ret")
     req2 = gmem(u, 4)[2]
     check(req2 == req + 1 and gmem(u, 4)[3] == 2, "Insert asks with the next request number")
+    check(gmem(u, 17)[16] == 0, "... for a new track, unless told otherwise")
     for i, ch in enumerate("Other."):
         gwrite(u, 200 + i, ord(ch))
     gwrite(u, 199, 6)
@@ -707,6 +710,17 @@ def run_window(host, jsfx, cols, shots):
     u.frame(2)
     f = u.look()
     check("didn’t answer" in bar_text(f), "a request nobody answers is said after a few seconds", bar_text(f))
+    u.tab_to(125)
+    u.key("right")
+    f = u.look()
+    check(int(u.var("slider36")["slider36"]) == 1 and any(t["s"] == "Selected Track" for t in f.texts),
+          "Insert On steps from New Track to Selected Track")
+    u.tab_to(123)
+    u.key("ret")
+    check(gmem(u, 17)[16] == 1, "... and Insert asks for the selected track")
+    gwrite(u, 199, 0)
+    gwrite(u, 15, inst)
+    gwrite(u, 11, gmem(u, 4)[2])
 
     # Clear, and Undo brings it back
     HEAD = ("rec_n", "take_len", "take_ready", "rec_notes", "take_kind", "take_qn0", "take_tempo", "take_num", "take_den", "take_jumped")
@@ -765,8 +779,6 @@ def run_window(host, jsfx, cols, shots):
     u.frame(2)
     check(u.var("rec_on")["rec_on"] == 0, "clicking again stops it")
     # Record in the middle of a hold says what it will keep
-    u.tab_to(121)
-    u.key("ret")
     u.send("note 60 100", "block 40")
     u.tab_to(120)
     u.key("ret")

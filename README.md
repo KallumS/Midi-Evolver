@@ -11,7 +11,7 @@ Tools' *Time Macro* and *Time Micro*, done with MIDI only, so it plays
 whatever instruments you already have.
 
 Everything it plays is recorded. Drag the take into REAPER from the Media
-Explorer, or insert it straight onto the track.
+Explorer, or insert it straight onto a track of its own.
 
 ![Midi Evolver holding A minor, all five layers playing](docs/window-playing.png)
 
@@ -117,17 +117,19 @@ full, and a full one ends with every note finished.
   Explorer** with it selected. Drag it from there onto any track (or
   audition it there first). The files are kept in a *Midi Evolver* folder
   beside your project (in REAPER's own folder until the project is saved).
-- **Insert** puts the take on Midi Evolver's own track as a new MIDI item -
+- **Insert** puts the take on a track as a new MIDI item. **Insert On** says
+  which: *New Track* makes one beside Midi Evolver's, for you to put an
+  instrument on; *Selected Track* uses the track you have selected in REAPER,
+  so select the one with your instrument first. **Place Take** says when:
   *Where Played* (if REAPER was playing when you held the keys) or *At Edit
-  Cursor*, as **Place Take** says. One undo step.
+  Cursor*. One undo step.
 - **Clear** throws the take away; **Undo** beside its message brings it back,
   even if you have played another hold since.
 
-**After Insert, before you press Play:** the new item is on Midi Evolver's own
-track, so Midi Evolver hears its notes as keys you are holding and makes new
-music from them. To hear the take as you played it, bypass Midi Evolver on
-that track, or move the item to another track with the same instrument. Drag
-Out avoids this: drop the file on any track without Midi Evolver.
+A take never goes on Midi Evolver's own track: Midi Evolver would hear its
+notes as keys you are holding and make new music from them. The same happens
+if you move it there yourself, or if the track you select *sends* its MIDI to
+Midi Evolver's track, which Insert does not check.
 
 The take is saved with the project. Both buttons need the helper running;
 the window says so if it isn't.
@@ -160,8 +162,8 @@ family does - see [docs/apple-hig-review.md](docs/apple-hig-review.md).
 
 Everything here has been checked by running the real JSFX in
 [ysfx](https://github.com/JoepVanlier/ysfx) - the same EEL2 language and
-drawing REAPER uses - with 327 checks of what it plays and how its window
-behaves, and the helper script against a mocked REAPER (118 checks), and a
+drawing REAPER uses - with 330 checks of what it plays and how its window
+behaves, and the helper script against a mocked REAPER (130 checks), and a
 performance through both (11 checks). **None
 of it has been run inside REAPER yet.** The things only REAPER can confirm
 are listed in [CLAUDE.md](CLAUDE.md) under *Unverified in REAPER*.

@@ -220,7 +220,7 @@ yellow, finished ones grey) and the **Energy** strip (the shape over two
 paces, layers' entry marks at the sides, the hold's place); **Evolution**
 (Shape, Panic; Pace, Change, Start, Peak, Feel, Variation); **Layers** (box,
 name, what it does and whether it plays, Channel, Octave, Level, a meter);
-**Recorder** (Record, Clear, Drag Out…, Insert; Place Take; what the take is;
+**Recorder** (Record, Clear, Drag Out…, Insert; Insert On, Place Take; what the take is;
 whether the helper is running); **MIDI** (Keys From, Held Keys, Sustain
 Pedal, Dynamics).
 
@@ -243,6 +243,7 @@ gmem slots, the same constants in the JSFX (`G_…`) and `me_place.lua`
 | 11 | request answered - **written last** | helper |
 | 12 | 1 saved, 2 inserted, < 0 could not | helper |
 | 13 | take length in QN | JSFX |
+| 16 | Insert On: 0 New Track, 1 Selected Track | JSFX |
 | 14 / 15 | the asking / answered plug-in (`inst_id`) | JSFX / helper |
 | 199, 200- | the answer's words, a character a slot | helper |
 | 1000- | messages: beat, status, data 1, data 2 | JSFX |
@@ -252,9 +253,13 @@ gmem slots, the same constants in the JSFX (`G_…`) and `me_place.lua`
   the helper and click again.
 - The JSFX shows an answer only for its own request number **and** its own
   `inst_id`; three seconds without one says the helper didn't answer.
-- **Which track**: the index from `get_host_placement` if that track has a
+- **Where Insert goes** ([0013](docs/decisions/0013-insert-never-on-its-own-track.md)):
+  never a track Midi Evolver hears. New Track: under its own (above, if that
+  is a folder's), else last. Selected Track: the first selected one it doesn't
+  hear, else it says what to select.
+- **Its own track**: the index from `get_host_placement` if that track has a
   Midi Evolver on it (main or input FX), else the one before (in case it
-  counts from 1), else the only track with one, else the selected track.
+  counts from 1), else the only track with one.
 - **Drag Out**: a `Midi Evolver` folder beside the saved project (else in
   REAPER's resource folder, said so), `Midi Evolver YYYY-MM-DD HH.MM.SS.mid`
   (`(2)` and on if there is one already),
@@ -299,9 +304,8 @@ against the mock (the helper); only REAPER can confirm:
 - that `OpenMediaExplorer` opens with the file selected and draggable on
   both Mac and Windows;
 - `set_action_options` showing the helper's action as on;
-- what an inserted take does on Midi Evolver's own track: its notes should
-  reach Midi Evolver as held keys (the README says to bypass it or move the
-  item).
+- that a new track from `InsertTrackAtIndex` lands where Insert means it to,
+  folders included, and that undo takes track and item out together.
 
 ## 7. Where it stands
 
@@ -310,7 +314,7 @@ against the mock (the helper); only REAPER can confirm:
 | 1.0 | First version, 2026-10-21. Five layers, four shapes, the recorder, the helper. **Not yet run in REAPER.** |
 | 1.1 | Kalibre's themes, and what a click changes fades (0010), 2026-12-22. **Not yet run in REAPER.** |
 | 1.3 | Twenty themes (1.2 had twenty-one, the same day), 2026-12-28. **Not yet run in REAPER.** |
-| (next) | An outside review's bugs fixed (0011, 0012), 2026-12-30. Not published; the version is not bumped. **Not yet run in REAPER.** |
+| (next) | An outside review's bugs fixed (0011, 0012); Insert on its own track (0013), 2026-12-30. Not published; the version is not bumped. **Not yet run in REAPER.** |
 
 **Ideas raised but not started** - the user decides which, if any: a scale
 or key to draw colour tones from instead of the held notes; more layers
@@ -319,7 +323,7 @@ per-layer patterns to choose from (Cells' different "cells"); a latch, so a
 chord keeps evolving until the next is played; swing; articulation
 keyswitches per layer; the take as a ReaPack-free drag straight from the
 window if REAPER ever lets a JSFX start one. From the 2026-12-30 review:
-Insert onto a separate track; energy per layer (a steady bass under a growing
+energy per layer (a steady bass under a growing
 top); freezing a layer; a bass that moves by the chord's own altered fifth or
 an inversion's root; a history of past holds; a file per layer.
 

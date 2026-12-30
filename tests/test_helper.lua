@@ -171,14 +171,28 @@ local function tracks(n, evolverAt, recAt)
   end
 end
 
--- where played: on the plug-in's track (0-based index), at the beat the take began
+-- the track Insert made, and where it is in the list
+local function made()
+  local at, n
+  for i, t in ipairs(R.tracks) do if t.new then at, n = i, (n or 0) + 1 end end
+  return R.tracks[at], at, n
+end
+local function itemsElsewhere(but)
+  local n = 0
+  for _, t in ipairs(R.tracks) do if t ~= but then n = n + #t.items end end
+  return n
+end
+
+-- where played: on a new track under the plug-in's (0-based index), at the beat the take began
 fresh("")
 tracks(3, 2)
 R.request(10, 2, { events = TAKE, len = 5, track = 1, qn0 = 16, place = 0, inst = 9 })
 local c, t = Place.tick(Midi)
 C.eq(c, 2, "Insert puts the take in")
-local tr = R.tracks[2]
-C.eq(#tr.items, 1, "... on the plug-in's own track")
+local tr, trAt, trN = made()
+C.ok(tr and trAt == 3 and trN == 1, "... on one new track, just under the plug-in's own", tostring(trAt))
+C.eq(tr.name, "Midi Evolver take", "... named")
+C.eq(#tr.items, 1, "... with the take on it")
 local item = tr.items[1]
 C.ok(item and math.abs(item.pos * 2 - 16) < 1e-9, "... where it was played (beat 16, bar 5)")
 C.ok(item and math.abs(item.len * 2 - 8) < 1e-9, "... two whole bars long")
@@ -198,7 +212,8 @@ C.eq(item.take.name, "Midi Evolver take", "the item is named")
 C.ok(#R.undoNames == 1 and R.undoNames[1] == "Midi Evolver: insert take" and R.undoDepth == 0,
      "it is one undo step")
 C.ok(t:find("bar 5", 1, true) and t:find("Undo takes it out", 1, true), "the answer says where, and how to undo it", t)
-C.eq(#R.tracks[1].items + #R.tracks[3].items, 0, "no other track gets anything")
+C.eq(itemsElsewhere(tr), 0, "no other track gets anything, least of all Midi Evolver's: it would play from it")
+C.ok(t:find("new track", 1, true) and t:find("instrument", 1, true), "the answer says it is a new track, and that it needs an instrument", t)
 
 -- everything else in the take goes in as well: bends, program changes, pressure
 fresh("")
@@ -206,7 +221,7 @@ tracks(1, 1)
 R.request(30, 2, { events = { { 0, 0xC2, 5, 0 }, { 0, 0x92, 60, 90 }, { 0.5, 0xE2, 3, 70 }, { 0.6, 0xD2, 40, 0 }, { 1, 0x82, 60, 0 } }, len = 1 })
 Place.tick(Midi)
 local got = {}
-for _, x in ipairs(R.tracks[1].items[1].take.ccs) do got[#got + 1] = ("%X:%d:%d:%d"):format(x.chanmsg, x.chan, x.cc, x.value) end
+for _, x in ipairs(made().items[1].take.ccs) do got[#got + 1] = ("%X:%d:%d:%d"):format(x.chanmsg, x.chan, x.cc, x.value) end
 C.eqList(got, { "C0:2:5:0", "E0:2:3:70", "D0:2:40:0" }, "Insert keeps pitch bends, program changes and pressure, as Drag Out does")
 
 -- at the edit cursor
@@ -215,7 +230,7 @@ tracks(2, 1)
 R.cursor = 3.0          -- seconds: beat 6 at 120
 R.request(11, 2, { events = TAKE, len = 5, track = 0, qn0 = 16, place = 1 })
 Place.tick(Midi)
-local it = R.tracks[1].items[1]
+local it = made().items[1]
 C.ok(it and math.abs(it.pos - 3.0) < 1e-9, "Place Take At Edit Cursor: the item starts at the edit cursor")
 C.ok(R.answer().text:find("edit cursor", 1, true), "... and the answer says so")
 -- stopped when it was played: the edit cursor as well
@@ -224,51 +239,86 @@ tracks(2, 1)
 R.cursor = 1.0
 R.request(12, 2, { events = TAKE, len = 5, track = 0, qn0 = -1, place = 0 })
 Place.tick(Midi)
-it = R.tracks[1].items[1]
+it = made().items[1]
 C.ok(it and math.abs(it.pos - 1.0) < 1e-9, "a take played with REAPER stopped goes to the edit cursor")
 
--- finding the track
+-- finding the plug-in's track, to put the new one under it
+local function under(want, what)
+  local _, at, n = made()
+  C.ok(at == want and n == 1, what .. " (track " .. tostring(at) .. ")")
+end
 fresh("")
 tracks(4, 3)
 R.request(13, 2, { events = TAKE, len = 5, track = 3, qn0 = 0 })   -- counted from 1 by mistake
 Place.tick(Midi)
-C.eq(#R.tracks[3].items, 1, "a track number one too high (counted from 1) still finds the plug-in's track")
+under(4, "a track number one too high (counted from 1) still finds the plug-in's track")
 fresh("")
-tracks(4, 4)
+tracks(4, 3)
 R.request(14, 2, { events = TAKE, len = 5, track = 0, qn0 = 0 })   -- wrong altogether
 Place.tick(Midi)
-C.eq(#R.tracks[4].items, 1, "a wrong track number: the one track with Midi Evolver on it")
+under(4, "a wrong track number: under the one track with Midi Evolver on it")
 fresh("")
 tracks(3, 0, 2)
 R.request(15, 2, { events = TAKE, len = 5, track = 1, qn0 = 0 })
 Place.tick(Midi)
-C.eq(#R.tracks[2].items, 1, "Midi Evolver in a track's input FX is found too")
+under(3, "Midi Evolver in a track's input FX is found too")
 fresh("")
 tracks(3, 0)
-R.selTracks = { R.tracks[3] }
 R.request(16, 2, { events = TAKE, len = 5, track = -1, qn0 = 0 })   -- on the master: no track of its own
-local _, t16 = Place.tick(Midi)
-C.eq(#R.tracks[3].items, 1, "no Midi Evolver on any track: the selected track")
-C.ok(t16:find("selected track", 1, true), "... and the answer says which", t16)
+Place.tick(Midi)
+under(4, "no Midi Evolver on any track: a new track at the end")
 fresh("")
-tracks(2, 0)
 R.request(17, 2, { events = TAKE, len = 5, track = -1, qn0 = 0 })
-local c17, t17 = Place.tick(Midi)
-C.ok(c17 == -1 and t17:find("Select a track", 1, true), "no track at all: it says what to do")
-C.eq(R.undoDepth, 0, "... and leaves no undo block open")
+C.eq(Place.tick(Midi), 2, "a project with no tracks at all gets one")
+-- a folder's own track: what is in the folder plays into it, so the new track goes above
 fresh("")
 tracks(3, 1)
-R.tracks[2].fx = { EVOLVER }      -- two tracks with it, and the number points at neither
-R.request(18, 2, { events = TAKE, len = 5, track = 3, qn0 = 0 })
-R.selTracks = { R.tracks[3] }
+R.tracks[1].depth, R.tracks[2].parent, R.tracks[3].parent, R.tracks[3].depth = 1, R.tracks[1], R.tracks[1], -1
+R.request(18, 2, { events = TAKE, len = 5, track = 0, qn0 = 0 })
 Place.tick(Midi)
-C.eq(#R.tracks[3].items, 1, "two tracks with Midi Evolver and a number that fits neither: the selected track")
+under(1, "Midi Evolver on a folder's track: the new track goes above the folder, not into it")
+-- REAPER makes no item
 fresh("")
 tracks(1, 1)
-R.tracks[1].refuses = true
+R.newRefuses = true
 R.request(19, 2, { events = TAKE, len = 5, track = 0, qn0 = 0 })
-local c19, t19 = Place.tick(Midi)
+local c19 = Place.tick(Midi)
 C.ok(c19 == -3 and R.undoDepth == 0, "an item REAPER refuses is said, and the undo block is closed")
+C.eq(#R.tracks, 1, "... and no empty track is left behind")
+
+------------------------------------------------------------------------------
+-- Insert On: Selected Track
+------------------------------------------------------------------------------
+fresh("")
+tracks(3, 1)
+R.tracks[3].name = "Strings"
+R.selTracks = { R.tracks[3] }
+R.request(40, 2, { events = TAKE, len = 5, track = 0, qn0 = 0, onto = 1 })
+local c40, t40 = Place.tick(Midi)
+C.ok(c40 == 2 and #R.tracks[3].items == 1 and #R.tracks == 3, "Selected Track: the take goes on it, and no track is made")
+C.ok(t40:find("“Strings”", 1, true) and not t40:find("new track", 1, true), "... and the answer names it", t40)
+fresh("")
+tracks(3, 1)
+R.tracks[2].name = ""
+R.selTracks = { R.tracks[1], R.tracks[2] }
+R.request(41, 2, { events = TAKE, len = 5, track = 0, qn0 = 0, onto = 1 })
+local _, t41 = Place.tick(Midi)
+C.ok(#R.tracks[2].items == 1 and #R.tracks[1].items == 0 and t41:find("track 2", 1, true),
+     "with Midi Evolver's track selected too, the other one is used; a track with no name is said by number", t41)
+local function refused(what)
+  local n = #R.tracks
+  R.request(42, 2, { events = TAKE, len = 5, track = 0, qn0 = 0, onto = 1 })
+  local code, text = Place.tick(Midi)
+  C.ok(code == -1 and text:find("Select", 1, true) and text:find("Insert On", 1, true), what .. ": it says what to do", text)
+  C.ok(itemsElsewhere() == 0 and #R.tracks == n and R.undoDepth == 0 and #R.undoNames == 0, "... and changes nothing")
+end
+fresh(""); tracks(2, 1); refused("nothing selected")
+fresh(""); tracks(2, 1); R.selTracks = { R.tracks[1] }; refused("only Midi Evolver's own track selected")
+fresh(""); tracks(2, 1); R.tracks[2].parent = R.tracks[1]; R.selTracks = { R.tracks[2] }
+refused("a track in Midi Evolver's folder, which plays into it")
+fresh(""); tracks(2, 1); R.tracks[2].parent = R.tracks[1]; R.tracks[2].noMain = true; R.selTracks = { R.tracks[2] }
+R.request(43, 2, { events = TAKE, len = 5, track = 0, qn0 = 0, onto = 1 })
+C.eq(Place.tick(Midi), 2, "... unless its parent send is off")
 
 -- an answer is one request's: the next needs a new number
 fresh("")
@@ -276,10 +326,10 @@ tracks(1, 1)
 R.request(20, 2, { events = TAKE, len = 5, track = 0, qn0 = 0 })
 Place.tick(Midi)
 Place.tick(Midi)
-C.eq(#R.tracks[1].items, 1, "a request is answered once")
+C.eq(itemsElsewhere(), 1, "a request is answered once")
 R.request(21, 2, { events = TAKE, len = 5, track = 0, qn0 = 8 })
 Place.tick(Midi)
-C.eq(#R.tracks[1].items, 2, "... and the next request is answered too")
+C.eq(itemsElsewhere(), 2, "... and the next request is answered too")
 
 ------------------------------------------------------------------------------
 -- the script itself

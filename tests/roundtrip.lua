@@ -80,7 +80,7 @@ same(saved, heard, "Drag Out's file is what was heard")
 C.eq(#savedOther, #heardOther, "... controllers too")
 
 C.eq(ask(2, 2), 2, "Insert puts it in")
-local item = R.tracks[1].items[1].take
+local item = R.tracks[2].items[1].take   -- (the new track under Midi Evolver's)
 local put = {}
 for _, n in ipairs(item.notes) do put[#put + 1] = { n.sp / 960, n.ep / 960, n.pitch, n.chan, n.vel } end
 same(put, heard, "Insert's item is what was heard")

@@ -9,7 +9,7 @@ about:
   arpeggio and high sparkling notes come in one after another and evolve
   for as long as you hold the keys - slowly or quickly, as you choose, and
   differently every time. Everything it plays is recorded; drag the take
-  into REAPER from the Media Explorer, or insert it on the track (both
+  into REAPER from the Media Explorer, or insert it on a track (both
   need the Midi Evolver Helper script running).
 
 in_pin:none
@@ -51,6 +51,7 @@ slider32:0<0,3,1{Off,CC1,CC11,CC1 and CC11}>-Dynamics CC
 slider33:0<0,1,1{Where Played,At Edit Cursor}>-Place Take
 slider34:0<0,19,1{Midnight Yellow,Violet Lime,Crimson Night,Obsidian,Silver Lagoon,Cobalt Flare,Emerald Glow,Ember Gold,Frostbite,Copper Tide,Plum Gold,Pebble Lemon,Graphite Tangerine,Gunmetal Blue,Slate Mint,Ink Azure,Chalk Apricot,Concrete Green,Steel Turquoise,Linen Meadow}>-Theme
 slider35:0<0,1,1{On,Off}>-Fades
+slider36:0<0,1,1{New Track,Selected Track}>-Insert On
 
 @init
 
@@ -98,7 +99,7 @@ bak_base = 465536;   // REC_MAX x 4: the take Clear put aside, whole, for Undo
 // The protocol is described in CLAUDE.md; change both sides together.
 G_MAGIC = 0; G_HEART = 1; G_REQ = 2; G_KIND = 3; G_TRACK = 4; G_QN0 = 5;
 G_COUNT = 6; G_TEMPO = 7; G_NUM = 8; G_DEN = 9; G_PLACE = 10; G_DONE = 11;
-G_RESULT = 12; G_LEN = 13; G_INST = 14; G_DONEINST = 15; G_FLAGS = 16;
+G_RESULT = 12; G_LEN = 13; G_INST = 14; G_DONEINST = 15; G_TARGET = 16;
 G_MSGLEN = 199; G_MSG = 200; G_EVENTS = 1000;
 ME_MAGIC = 7301;     // "this is protocol 1"
 
@@ -454,6 +455,7 @@ function apply_sliders() local(i, n, k) (
   pedal_on  = slider31;
   dyn_cc    = slider32;
   place_mode = slider33;
+  insert_on  = slider36;
   // Layers come in one after another as the energy rises - Belkin's
   // crescendo by adding instruments in order, with the last kept back for
   // the climax (decision 0003). The first layer that is on always plays.
@@ -1666,7 +1668,8 @@ function set_slider(n, v) (
   n == 30 ? ( slider30 = v; sliderchange(slider30); ) :
   n == 31 ? ( slider31 = v; sliderchange(slider31); ) :
   n == 32 ? ( slider32 = v; sliderchange(slider32); ) :
-  n == 33 ? ( slider33 = v; sliderchange(slider33); );
+  n == 33 ? ( slider33 = v; sliderchange(slider33); ) :
+  n == 36 ? ( slider36 = v; sliderchange(slider36); );
   apply_sliders();
   undo_pt = 1;
 );
@@ -1701,6 +1704,7 @@ function send_take(kind) local(i, n, tr) (
   gmem[G_NUM] = take_num > 0 ? take_num : 4;
   gmem[G_DEN] = take_den > 0 ? take_den : 4;
   gmem[G_PLACE] = place_mode;
+  gmem[G_TARGET] = insert_on;
   gmem[G_LEN] = take_len;
   gmem[G_INST] = inst_id;
   req_id = max(gmem[G_REQ], gmem[G_DONE]) + 1;
@@ -2067,16 +2071,21 @@ ubtn(123, bx, flow_y, bw, ch, "Insert", take_ready && !take_live && !waiting) ? 
   send_take(2);
   !helper_on ? set_status("Insert needs the helper. In REAPER’s Actions list, run “Midi Evolver Helper”, then click Insert again.");
 );
-hint("Insert: put the take on this track as a new MIDI item, where it was played or at the edit cursor.");
+hint("Insert: put the take on a track of its own, or the one you selected, as a new MIDI item.");
 y = flow_y + ch + gap;
 
 gcols = clampv(floor((gfx_w - 2 * pad + gap) / (150 * ui_s + gap)), 1, 4);
 gw = floor((gfx_w - 2 * pad - (gcols - 1) * gap) / gcols);
 cell(0, gcols, gw, y);
+// never this track: the take's notes would be heard here as keys (0013)
+optctl(125, cell_x, cell_y, gw, fh, "Insert On", slider36, 1) ? set_slider(36, fld_val);
+ctl_txt(slider36 ? "Selected Track" : "New Track", C_TEXT);
+hint("Insert On: a new track beside this one, ready for an instrument, or the track you have selected in REAPER.");
+cell(1, gcols, gw, y);
 optctl(124, cell_x, cell_y, gw, fh, "Place Take", slider33, 1) ? set_slider(33, fld_val);
 ctl_txt(slider33 ? "At Edit Cursor" : "Where Played", C_TEXT);
 hint("Place Take: where Insert puts it — where it was played (if REAPER was playing then), or at the edit cursor.");
-y += fh + 8 * ui_s;
+y += ceil(2 / gcols) * (fh + gap) - gap + 8 * ui_s;
 
 // what is in the take, and whether the helper is there
 gfx_setfont(2);

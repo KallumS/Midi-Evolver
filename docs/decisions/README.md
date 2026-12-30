@@ -23,3 +23,4 @@ the standing rules; this holds the decisions behind them.
 | [0010](0010-the-window-in-eleven-themes.md) | The window in eleven themes, what changes fades, and no bar under a chosen button |
 | [0011](0011-the-bass-takes-only-a-fifth-that-is-held.md) | The bass takes only a fifth that is held |
 | [0012](0012-a-take-is-never-lost-or-mixed.md) | A take is never lost, mixed or left unfinished |
+| [0013](0013-insert-never-on-its-own-track.md) | Insert never puts a take on Midi Evolver's own track |

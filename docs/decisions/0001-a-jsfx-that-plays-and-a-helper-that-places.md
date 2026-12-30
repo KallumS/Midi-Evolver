@@ -1,6 +1,7 @@
 # 0001. A JSFX that plays, and a helper script that places
 
-Taken 2026-10-21. Stands.
+Taken 2026-10-21. Stands, but for where Insert
+puts a take ([0013](0013-insert-never-on-its-own-track.md)).
 
 ## Context
 

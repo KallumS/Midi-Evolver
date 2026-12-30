@@ -4,7 +4,8 @@
 -- @about
 --   Runs in the background for the Midi Evolver JSFX: its Drag Out saves the
 --   take as a MIDI file and shows it in the Media Explorer, to drag onto any
---   track, and its Insert puts the take on the plug-in's track. Run it once;
+--   track, and its Insert puts the take on a new track or the
+--   selected one. Run it once;
 --   it stays running until REAPER closes, or until you run it again.
 
 --[[ The JSFX plays and records; a JSFX cannot write a file, add an item or

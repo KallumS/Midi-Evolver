@@ -4,7 +4,8 @@
      drag (decision 0001). It leaves its take in shared memory, gmem
      "MidiEvolver", and this answers: Drag Out saves the take as a .mid and
      shows it in REAPER's Media Explorer, where it can be dragged onto any
-     track; Insert puts it on the plug-in's own track as a new MIDI item.
+     track; Insert puts it on a new track, or the selected one, as a new
+     MIDI item - never on the plug-in's own (decision 0013).
 
      The protocol, shared with `Midi Evolver.jsfx` (its G_ constants; change
      both together - tools/uicheck.py checks they agree):
@@ -19,6 +20,7 @@
        6  how many messages
        7  tempo, 8 and 9 the time signature, when the take began
        10 Place Take (0 Where Played, 1 At Edit Cursor)
+       16 Insert On (0 New Track, 1 Selected Track)
        11 the request answered, written last by this side
        12 the answer: 1 saved and shown, 2 inserted, below 0 could not
        13 the take's length in quarter notes
@@ -32,11 +34,12 @@ local M = {}
 M.G = {
   MAGIC = 0, HEART = 1, REQ = 2, KIND = 3, TRACK = 4, QN0 = 5, COUNT = 6, TEMPO = 7,
   NUM = 8, DEN = 9, PLACE = 10, DONE = 11, RESULT = 12, LEN = 13, INST = 14,
-  DONEINST = 15, MSGLEN = 199, MSG = 200, EVENTS = 1000,
+  DONEINST = 15, TARGET = 16, MSGLEN = 199, MSG = 200, EVENTS = 1000,
 }
 M.ME_MAGIC = 7301
 M.SPACE = "MidiEvolver"
 M.FOLDER = "Midi Evolver"
+M.TAKE_NAME = "Midi Evolver take"
 M.DRAG, M.INSERT = 1, 2
 
 local function G(i) return reaper.gmem_read(i) end
@@ -51,7 +54,7 @@ function M.read(Midi)
     id = G(g.REQ), kind = math.floor(G(g.KIND) + 0.5), track = math.floor(G(g.TRACK) + 0.5),
     qn0 = G(g.QN0), count = math.floor(G(g.COUNT) + 0.5), tempo = G(g.TEMPO),
     num = math.floor(G(g.NUM) + 0.5), den = math.floor(G(g.DEN) + 0.5),
-    place = math.floor(G(g.PLACE) + 0.5), len = G(g.LEN), inst = G(g.INST),
+    place = math.floor(G(g.PLACE) + 0.5), target = math.floor(G(g.TARGET) + 0.5), len = G(g.LEN), inst = G(g.INST),
   }
   if r.tempo <= 0 then r.tempo = 120 end
   if r.num <= 0 then r.num = 4 end
@@ -94,13 +97,13 @@ end
 -- The track the plug-in is on. get_host_placement's track number is taken
 -- to count from 0, as GetTrack does; that is unverified, so the track
 -- there must have a Midi Evolver on it, the one before is tried too, then
--- the only track with one, then the selected track.
-function M.findTrack(r)
+-- the only track with one. nil if there is none, or no telling which.
+function M.ownTrack(r)
   local n = reaper.CountTracks(0)
   for _, i in ipairs({ r.track, r.track - 1 }) do
     if i >= 0 and i < n then
       local t = reaper.GetTrack(0, i)
-      if t and hasEvolver(t) then return t, "its own" end
+      if t and hasEvolver(t) then return t end
     end
   end
   local found
@@ -111,10 +114,50 @@ function M.findTrack(r)
       found = t
     end
   end
-  if found then return found, "its own" end
-  local sel = reaper.GetSelectedTrack(0, 0)
-  if sel then return sel, "the selected" end
+  return found or nil
+end
+
+-- Whether what is on this track reaches a Midi Evolver, which would take its
+-- notes for held keys and play something new from them: one on the track, or
+-- on a folder it is in (a track in a folder plays into the folder's own,
+-- unless its parent send is off). Sends to other tracks are not followed.
+function M.heard(track)
+  while track do
+    if hasEvolver(track) then return true end
+    if reaper.GetMediaTrackInfo_Value(track, "B_MAINSEND") == 0 then return false end
+    track = reaper.GetParentTrack(track)
+  end
+  return false
+end
+
+-- Selected Track: the first selected track a take can go on.
+function M.selectedTrack()
+  for i = 0, reaper.CountSelectedTracks(0) - 1 do
+    local t = reaper.GetSelectedTrack(0, i)
+    if t and not M.heard(t) then return t end
+  end
   return nil
+end
+
+-- New Track: just under the plug-in's own, or above it if that is a folder's
+-- track (under it would be in the folder, and heard); else the last.
+function M.newTrack(r)
+  local own = M.ownTrack(r)
+  local at = reaper.CountTracks(0)
+  if own then
+    local n = math.floor(reaper.GetMediaTrackInfo_Value(own, "IP_TRACKNUMBER") + 0.5)   -- counts from 1
+    at = reaper.GetMediaTrackInfo_Value(own, "I_FOLDERDEPTH") == 1 and n - 1 or n
+  end
+  reaper.InsertTrackAtIndex(at, true)
+  local t = reaper.GetTrack(0, at)
+  if t then reaper.GetSetMediaTrackInfo_String(t, "P_NAME", M.TAKE_NAME, true) end
+  return t
+end
+
+local function trackName(track)
+  local _, name = reaper.GetSetMediaTrackInfo_String(track, "P_NAME", "", false)
+  if name and name ~= "" then return "“" .. name .. "”" end
+  return ("track %d"):format(math.floor(reaper.GetMediaTrackInfo_Value(track, "IP_TRACKNUMBER") + 0.5))
 end
 
 ------------------------------------------------------------------------------
@@ -164,13 +207,14 @@ function M.dragOut(r, Midi, now)
 end
 
 ------------------------------------------------------------------------------
--- Insert: a new item on the plug-in's track
+-- Insert: a new item on a new track, or the selected one (decision 0013)
 ------------------------------------------------------------------------------
 
 function M.insert(r, Midi)
-  local track, which = M.findTrack(r)
-  if not track then
-    return -1, "Couldn’t find a track for the take. Select a track, then click Insert again."
+  local onto = r.target == 1
+  local track = onto and M.selectedTrack() or nil
+  if onto and not track then
+    return -1, "Select the track with your instrument, then click Insert again. It can’t be one Midi Evolver listens to. Or set Insert On to New Track."
   end
   local cursorQN = reaper.TimeMap2_timeToQN(0, reaper.GetCursorPosition())
   local where = (r.place == 0 and r.qn0 >= 0) and "played" or "cursor"
@@ -178,9 +222,11 @@ function M.insert(r, Midi)
   local bars, bar = Midi.lengthInBars(r.len, r.num, r.den)
   local endQN = startQN + bars * bar
   reaper.Undo_BeginBlock()
-  local item = reaper.CreateNewMIDIItemInProj(track, reaper.TimeMap2_QNToTime(0, startQN),
+  if not onto then track = M.newTrack(r) end
+  local item = track and reaper.CreateNewMIDIItemInProj(track, reaper.TimeMap2_QNToTime(0, startQN),
                                               reaper.TimeMap2_QNToTime(0, endQN))
   if not item then
+    if track and not onto then reaper.DeleteTrack(track) end   -- the one just made, empty
     reaper.Undo_EndBlock("Midi Evolver: insert take", -1)
     return -3, "REAPER couldn’t make an item on that track. Try another track."
   end
@@ -196,15 +242,15 @@ function M.insert(r, Midi)
                          c.msg, c.chan, c.cc, c.value)
   end
   reaper.MIDI_Sort(take)
-  reaper.GetSetMediaItemTakeInfo_String(take, "P_NAME", "Midi Evolver take", true)
+  reaper.GetSetMediaItemTakeInfo_String(take, "P_NAME", M.TAKE_NAME, true)
+  reaper.TrackList_AdjustWindows(false)
   reaper.Undo_EndBlock("Midi Evolver: insert take", -1)
   reaper.UpdateArrange()
   local barNo = reaper.TimeMap_QNToMeasures(0, startQN + 1e-6)
-  local onWhat = which == "its own" and "this track" or "the selected track"
-  if where == "played" then
-    return 2, ("Inserted the take on %s, at bar %d, where it was played. Undo takes it out."):format(onWhat, barNo)
-  end
-  return 2, ("Inserted the take on %s at the edit cursor. Undo takes it out."):format(onWhat)
+  local onWhat = onto and trackName(track) or "a new track, “" .. M.TAKE_NAME .. "”,"
+  local place = where == "played" and ("at bar %d, where it was played"):format(barNo) or "at the edit cursor"
+  return 2, ("Inserted the take on %s %s. %sUndo takes it out."):format(onWhat, place,
+            onto and "" or "Put an instrument on that track to hear it. ")
 end
 
 ------------------------------------------------------------------------------
