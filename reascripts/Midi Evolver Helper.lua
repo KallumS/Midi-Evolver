@@ -1,6 +1,6 @@
 -- @description Midi Evolver Helper
 -- @author kallums
--- @version 1.0
+-- @version 1.1
 -- @about
 --   Runs in the background for the Midi Evolver JSFX: its Drag Out saves the
 --   take as a MIDI file and shows it in the Media Explorer, to drag onto any
