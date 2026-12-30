@@ -114,6 +114,46 @@ R.request(3, 1, { events = TAKE, len = 5 })
 local c3, t3 = Place.tick(Midi)
 C.ok(c3 and c3 < 0 and t3:find("Couldn’t save", 1, true), "a folder that can't be written is said plainly", t3)
 
+-- two takes saved in the same second: two files, each its own take
+fresh(proj)
+local NOW = os.time({ year = 2026, month = 12, day = 30, hour = 12, min = 0, sec = 0 })
+local OTHER = { { 0, 0x90, 72, 80 }, { 1, 0x80, 72, 0 } }
+R.request(5, 1, { events = TAKE, len = 5, inst = 1 })
+Place.tick(Midi, NOW)
+R.request(6, 1, { events = OTHER, len = 1, inst = 2 })
+local c6, t6 = Place.tick(Midi, NOW)
+R.request(7, 1, { events = OTHER, len = 1, inst = 2 })
+Place.tick(Midi, NOW)
+local p5, p6, p7 = R.explorer[1].file, R.explorer[2].file, R.explorer[3].file
+C.ok(c6 == 1 and p5 ~= p6 and p6 ~= p7 and p5 ~= p7, "takes saved in the same second are separate files", p6)
+C.eq(#Midi.parse(read(p5)).events, #TAKE, "... the first still whole")
+C.eq(#Midi.parse(read(p6)).events, #OTHER, "... the second its own")
+C.ok(t6:find(p6:match("[^/]+$"), 1, true), "... and the answer names the file it saved", t6)
+
+-- a disk that fills up: not called saved, and no half a file left
+for _, failing in ipairs({ "write", "close" }) do
+  fresh(proj)
+  local realOpen, partial = io.open, nil
+  io.open = function(path, mode)
+    local f, err = realOpen(path, mode)
+    if not f or mode ~= "wb" then return f, err end
+    partial = path
+    return {
+      write = function(self, s)
+        if failing == "write" then f:write(s:sub(1, 10)); return nil, "No space left on device" end
+        f:write(s); return self
+      end,
+      close = function() f:close(); if failing == "close" then return nil, "No space left on device" end; return true end,
+    }
+  end
+  R.request(8, 1, { events = TAKE, len = 5 })
+  local c8, t8 = Place.tick(Midi, NOW + 60)
+  io.open = realOpen
+  C.ok(c8 == -2 and t8:find("Couldn’t save", 1, true), "a " .. failing .. " that fails is said, not called saved", t8)
+  C.eq(#R.explorer, 0, "... nothing is shown")
+  C.eq(partial and read(partial), nil, "... and no half a file is left")
+end
+
 -- an empty take
 fresh("")
 R.request(4, 1, { events = {}, len = 0 })
@@ -159,6 +199,15 @@ C.ok(#R.undoNames == 1 and R.undoNames[1] == "Midi Evolver: insert take" and R.u
      "it is one undo step")
 C.ok(t:find("bar 5", 1, true) and t:find("Undo takes it out", 1, true), "the answer says where, and how to undo it", t)
 C.eq(#R.tracks[1].items + #R.tracks[3].items, 0, "no other track gets anything")
+
+-- everything else in the take goes in as well: bends, program changes, pressure
+fresh("")
+tracks(1, 1)
+R.request(30, 2, { events = { { 0, 0xC2, 5, 0 }, { 0, 0x92, 60, 90 }, { 0.5, 0xE2, 3, 70 }, { 0.6, 0xD2, 40, 0 }, { 1, 0x82, 60, 0 } }, len = 1 })
+Place.tick(Midi)
+local got = {}
+for _, x in ipairs(R.tracks[1].items[1].take.ccs) do got[#got + 1] = ("%X:%d:%d:%d"):format(x.chanmsg, x.chan, x.cc, x.value) end
+C.eqList(got, { "C0:2:5:0", "E0:2:3:70", "D0:2:40:0" }, "Insert keeps pitch bends, program changes and pressure, as Drag Out does")
 
 -- at the edit cursor
 fresh("")

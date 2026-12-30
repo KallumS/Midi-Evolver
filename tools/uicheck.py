@@ -433,7 +433,7 @@ def static_checks(text):
 
 
 # ---------------------------------------------------------------- window rules
-DISABLED = re.compile(r"^(Clear|Drag Out…|Insert|Channel|Octave|Level|\d+|[+−]\d+|\d+ %|0)$")
+DISABLED = re.compile(r"^(Clear|Undo|Drag Out…|Insert|Channel|Octave|Level|\d+|[+−]\d+|\d+ %|0)$")
 
 
 def frame_rules(f, label, cols):
@@ -709,6 +709,9 @@ def run_window(host, jsfx, cols, shots):
     check("didn’t answer" in bar_text(f), "a request nobody answers is said after a few seconds", bar_text(f))
 
     # Clear, and Undo brings it back
+    HEAD = ("rec_n", "take_len", "take_ready", "rec_notes", "take_kind", "take_qn0", "take_tempo", "take_num", "take_den", "take_jumped")
+    whole = lambda: (u.var(*HEAD), u.send("mem 65536 %d" % (rn * 4))[-1])
+    before = whole()
     u.tab_to(113)
     u.key("ret")
     u.tab_to(121)
@@ -718,7 +721,35 @@ def run_window(host, jsfx, cols, shots):
     check([name(c["id"]) for c in f.focus][0] == "Undo", "... with Undo beside the message, first in the Tab order")
     u.tab_to(114)
     u.key("ret")
-    check(int(u.var("rec_n")["rec_n"]) == rn, "Undo brings the take back")
+    check(whole() == before, "Undo brings the take back")
+    # ... and all of it, whatever was played in between
+    u.tab_to(121)
+    u.key("ret")
+    u.send("tempo 90 3 4", "note 50 100", "note 53 100", "note 57 100", "block 300", "setvar scroll 0")
+    f = u.look()
+    check("Undo" not in [name(c["id"]) for c in f.focus] and any(t["s"] == "Undo" for t in f.texts),
+          "while a new hold is being kept, Undo is dimmed")
+    frame_rules(f, "Undo dimmed", cols)
+    u.send("noteoff 50", "noteoff 53", "noteoff 57", "block 40")
+    check(whole() != before, "(a hold after Clear becomes the take)")
+    u.tab_to(114)
+    u.key("ret")
+    check(whole() == before, "Undo after another hold brings back every message, the tempo and the place of the cleared take")
+    # a recording made since Clear is never thrown away by Undo
+    u.tab_to(120)
+    u.key("ret")
+    u.frame(2)
+    u.send("note 60 100", "block 100", "noteoff 60", "block 40")
+    u.tab_to(120)
+    u.key("ret")
+    u.frame(2)
+    u.tab_to(121)
+    u.key("ret")
+    u.send("setvar rec_req 1", "block 2", "note 60 100", "block 100", "noteoff 60", "block 40", "setvar rec_req 1", "block 4")
+    f = u.look()
+    check(f.v["take_ready"] == 1 and "Undo" not in [name(c["id"]) for c in f.focus],
+          "a recording made after Clear cannot be replaced by Undo")
+    u.send("tempo 120 4 4")
 
     # Record
     u.tab_to(120)
@@ -733,6 +764,40 @@ def run_window(host, jsfx, cols, shots):
     u.key("ret")
     u.frame(2)
     check(u.var("rec_on")["rec_on"] == 0, "clicking again stops it")
+    # Record in the middle of a hold says what it will keep
+    u.tab_to(121)
+    u.key("ret")
+    u.send("note 60 100", "block 40")
+    u.tab_to(120)
+    u.key("ret")
+    u.frame(2)
+    f = u.look()
+    check("this hold" in bar_text(f), "Record clicked during a hold says this hold is in the take", bar_text(f))
+    u.key("ret")
+    u.frame(2)
+    u.send("noteoff 60", "block 40", "note 64 100", "block 40")
+    u.key("ret")
+    u.frame(2)
+    f = u.look()
+    check("next hold" in bar_text(f), "... or, when a recording is already waiting, that it starts with the next", bar_text(f))
+    check(any(t["s"].startswith("Recording starts with your next hold") for t in f.texts), "... and so does the recorder")
+    u.key("ret")
+    u.frame(2)
+    u.send("noteoff 64", "block 40")
+    # a take nearly full, then full
+    u.send("setvar REC_MAX 200", "setvar rec_req 1", "block 2", "note 60 100", "note 64 100", "note 67 100")
+    near = False
+    for _ in range(400):
+        u.send("block 40")
+        f = u.look()
+        near = near or any("nearly full" in t["s"] for t in f.texts)
+        if f.v["take_ready"] == 1:
+            break
+    f = u.look()
+    check(near, "a take that is nearly full says so before it is")
+    check("take is full" in bar_text(f), "... and when it is full the message says recording has stopped", bar_text(f))
+    frame_rules(f, "the take full", cols)
+    u.send("noteoff 60", "noteoff 64", "noteoff 67", "block 40", "setvar REC_MAX 100000")
     # Panic from the window
     u.send("note 60 100", "note 64 100", "block 200")
     u.tab_to(105)

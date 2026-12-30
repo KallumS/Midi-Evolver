@@ -26,8 +26,9 @@ paste
 https://raw.githubusercontent.com/KallumS/Midi-Evolver/main/index.xml
 ```
 
-then *Extensions → ReaPack → Browse packages*, find **Midi Evolver** and
-install it. That gives you the JSFX and the helper script together.
+then *Extensions → ReaPack → Browse packages* and install **both** packages:
+**Midi Evolver** (the plug-in) and **Midi Evolver Helper** (the script that
+Drag Out and Insert need). Installing one does not install the other.
 
 **By hand**: copy `Midi Evolver.jsfx` into REAPER's `Effects` folder, and the
 three files in `reascripts/` into its `Scripts` folder (*Options → Show REAPER
@@ -79,7 +80,7 @@ a harp or a piano, each on its own MIDI channel.
 
 | Layer | What it plays |
 | --- | --- |
-| **Bass** | The lowest key, low down, struck once a bar, then on the half bar, then on every beat, with a fifth or an octave now and then. |
+| **Bass** | The lowest key, low down, struck once a bar, then on the half bar, then on every beat, with an octave now and then, or the fifth if you hold it. |
 | **Pad** | The chord held, voiced wide at the bottom and close at the top; its inner voices step one at a time, and it adds voices as it grows. |
 | **Pulse** | Repeated notes on a rhythm that fills in as the energy rises, its accents turning a step at a time. |
 | **Arpeggio** | A looping figure of 5 to 7 notes against a bar of 4, so it drifts against the bar. It speeds up from eighths to triplets to sixteenths and opens out from one octave to three as it grows. |
@@ -105,9 +106,12 @@ never F or B.
 
 Without doing anything, **your last hold is kept** as the take. Click
 **Record** to keep several holds in one take, with the pauses between, until
-you click **Recording** to stop. A recorded take stays until you drag it
-out, insert it, clear it or record again - a hold afterwards plays but does
-not replace it.
+you click **Recording** to stop. Click it while you are holding a chord and
+that hold is in the recording from its beginning. A recorded take stays until
+you clear it or record again, also after you drag it out or insert it - a
+hold afterwards plays but does not replace it. A take holds 100,000 messages,
+about forty minutes of all five layers; the window says when it is nearly
+full, and a full one ends with every note finished.
 
 - **Drag Out…** saves the take as a MIDI file and opens REAPER's **Media
   Explorer** with it selected. Drag it from there onto any track (or
@@ -116,7 +120,14 @@ not replace it.
 - **Insert** puts the take on Midi Evolver's own track as a new MIDI item -
   *Where Played* (if REAPER was playing when you held the keys) or *At Edit
   Cursor*, as **Place Take** says. One undo step.
-- **Clear** throws the take away; **Undo** beside its message brings it back.
+- **Clear** throws the take away; **Undo** beside its message brings it back,
+  even if you have played another hold since.
+
+**After Insert, before you press Play:** the new item is on Midi Evolver's own
+track, so Midi Evolver hears its notes as keys you are holding and makes new
+music from them. To hear the take as you played it, bypass Midi Evolver on
+that track, or move the item to another track with the same instrument. Drag
+Out avoids this: drop the file on any track without Midi Evolver.
 
 The take is saved with the project. Both buttons need the helper running;
 the window says so if it isn't.
@@ -149,8 +160,9 @@ family does - see [docs/apple-hig-review.md](docs/apple-hig-review.md).
 
 Everything here has been checked by running the real JSFX in
 [ysfx](https://github.com/JoepVanlier/ysfx) - the same EEL2 language and
-drawing REAPER uses - with 275 checks of what it plays and how its window
-behaves, and the helper script against a mocked REAPER (89 checks). **None
+drawing REAPER uses - with 327 checks of what it plays and how its window
+behaves, and the helper script against a mocked REAPER (118 checks), and a
+performance through both (11 checks). **None
 of it has been run inside REAPER yet.** The things only REAPER can confirm
 are listed in [CLAUDE.md](CLAUDE.md) under *Unverified in REAPER*.
 

@@ -135,16 +135,29 @@ function M.dragOut(r, Midi, now)
   local dir, inProject = M.folder()
   reaper.RecursiveCreateDirectory(dir, 0)
   local sep = dir:find("\\", 1, true) and "\\" or "/"
-  local name = Midi.fileName(now)
-  local path = dir .. sep .. name
+  -- a name no file has yet: two takes can be saved in one second (two
+  -- Midi Evolvers, or a quick second click), and neither may replace the other
+  now = now or os.time()
+  local n, name, path = 0, nil, nil
+  repeat
+    n = n + 1
+    name = Midi.fileName(now, n)
+    path = dir .. sep .. name
+    local there = io.open(path, "rb")
+    if there then there:close() end
+  until not there
   local bars, bar = Midi.lengthInBars(r.len, r.num, r.den)
-  local bytes = Midi.build(r.events, bars * bar, "Midi Evolver take", r.tempo, r.num, r.den)
+  local bytes = Midi.build(r.events, bars * bar, "Midi Evolver take", r.tempo, r.num, r.den, r.len)
   local f = io.open(path, "wb")
   if not f then
     return -2, "Couldn’t save the take in " .. dir .. ". Check that the folder can be written to, then try again."
   end
-  f:write(bytes)
-  f:close()
+  local wrote = f:write(bytes)
+  local closed = f:close()
+  if not (wrote and closed) then
+    os.remove(path)   -- half a file is no use to anyone
+    return -2, "Couldn’t save the whole take in " .. dir .. ". Check that the disk isn’t full, then try again."
+  end
   reaper.OpenMediaExplorer(path, false)
   return 1, "Saved “" .. name .. "” and showed it in the Media Explorer — drag it onto a track. It’s in " ..
             (inProject and "the project’s Midi Evolver folder." or "REAPER’s Midi Evolver folder (save the project to keep takes beside it).")
@@ -172,15 +185,15 @@ function M.insert(r, Midi)
     return -3, "REAPER couldn’t make an item on that track. Try another track."
   end
   local take = reaper.GetActiveTake(item)
-  local notes, ccs = Midi.notesOf(r.events, r.len)
+  local notes, others = Midi.notesOf(r.events, r.len)
   for _, n in ipairs(notes) do
     local a = reaper.MIDI_GetPPQPosFromProjQN(take, startQN + n.start)
-    local b = reaper.MIDI_GetPPQPosFromProjQN(take, startQN + n.start + n.len)
+    local b = reaper.MIDI_GetPPQPosFromProjQN(take, startQN + n.stop)
     reaper.MIDI_InsertNote(take, false, false, a, math.max(a + 1, b), n.chan, n.pitch, n.vel, true)
   end
-  for _, c in ipairs(ccs) do
+  for _, c in ipairs(others) do
     reaper.MIDI_InsertCC(take, false, false, reaper.MIDI_GetPPQPosFromProjQN(take, startQN + c.beat),
-                         0xB0, c.chan, c.cc, c.value)
+                         c.msg, c.chan, c.cc, c.value)
   end
   reaper.MIDI_Sort(take)
   reaper.GetSetMediaItemTakeInfo_String(take, "P_NAME", "Midi Evolver take", true)
