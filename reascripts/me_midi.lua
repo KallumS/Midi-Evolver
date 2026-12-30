@@ -52,34 +52,49 @@ local function isOff(e)
   return (e.status >= 0x80 and e.status <= 0x8F) or (e.status >= 0x90 and e.status <= 0x9F and e.d2 == 0)
 end
 
--- Notes as { start, len, pitch, vel, chan } and controllers as
--- { beat, chan, cc, value }. A note with no end (none should come) ends at
--- `endBeat`. A note struck again while it sounds ends where it is struck.
+-- The shortest a note is written: a sixty-fourth of a beat (15 ticks), long
+-- enough for any instrument to hear. Some notes end the moment they begin.
+M.MIN_LEN = 1 / 64
+
+-- Notes as { start, stop, len, pitch, vel, chan } and every other message as
+-- { beat, msg, chan, cc, value } (msg 0xB0 a controller, 0xE0 a bend ...; cc
+-- and value its two data bytes). Drag Out and Insert both take their notes
+-- from here, so they always agree. A note with no end (none should come) ends
+-- at `endBeat`; an end with no note is left out. A note struck again while it
+-- sounds ends where it is struck, and a short one never runs into the next;
+-- a pitch struck twice within one tick is one note, the later.
 function M.notesOf(ev, endBeat)
-  local notes, ccs, open = {}, {}, {}
+  local notes, others, open, last = {}, {}, {}, {}
   local function close(key, at)
     local n = open[key]
-    if n then
-      n.len = math.max(1 / 64, at - n.start)
-      open[key] = nil
-    end
+    if n then n.stop = math.max(n.start + M.MIN_LEN, at); open[key] = nil end
   end
   for _, e in ipairs(ev) do
     local chan = e.status % 16
     local key = chan * 128 + e.d1
     if isOn(e) then
       close(key, e.beat)
-      local n = { start = e.beat, len = 0, pitch = e.d1, vel = e.d2, chan = chan }
+      local before = last[key]
+      if before and e.beat - before.start < 1 / M.PPQ then
+        before.dropped = true
+      elseif before then
+        before.stop = math.min(before.stop, e.beat)
+      end
+      local n = { start = e.beat, pitch = e.d1, vel = e.d2, chan = chan }
       notes[#notes + 1] = n
-      open[key] = n
+      open[key], last[key] = n, n
     elseif isOff(e) then
       close(key, e.beat)
-    elseif e.status >= 0xB0 and e.status <= 0xBF then
-      ccs[#ccs + 1] = { beat = e.beat, chan = chan, cc = e.d1, value = e.d2 }
+    else
+      others[#others + 1] = { beat = e.beat, msg = e.status - chan, chan = chan, cc = e.d1, value = e.d2 }
     end
   end
-  for key in pairs(open) do close(key, endBeat or 0) end
-  return notes, ccs
+  for key in pairs(open) do open[key].stop = math.max(open[key].start + M.MIN_LEN, endBeat or 0) end
+  local kept = {}
+  for _, n in ipairs(notes) do
+    if not n.dropped then n.len = n.stop - n.start; kept[#kept + 1] = n end
+  end
+  return kept, others
 end
 
 -- How long the item is: the take rounded up to whole bars, at least one.
@@ -127,14 +142,24 @@ local function tempoAndMetre(bpm, num, den)
 end
 
 -- The whole take as a format 0 file. `beats` is how long it is (the track
--- ends there, whole bars, so the item dropped into REAPER is bars long).
-function M.build(ev, beats, name, bpm, num, den)
+-- ends there, whole bars, so the item dropped into REAPER is bars long);
+-- `endBeat` where the take itself ends, if that is sooner.
+function M.build(ev, beats, name, bpm, num, den, endBeat)
   local rows = {}
-  for i, e in ipairs(ev) do
-    -- at a shared tick: note-offs first, so a repeated note is not cut short
-    -- by the end of the one before; controllers before the notes they shape
-    local rank = isOff(e) and 0 or (isOn(e) and 2 or 1)
-    rows[#rows + 1] = { tick = math.floor(e.beat * M.PPQ + 0.5), rank = rank, i = i, e = e }
+  -- at a shared tick: note-offs first, so a repeated note is not cut short
+  -- by the end of the one before; controllers before the notes they shape
+  local function row(beat, rank, ...)
+    rows[#rows + 1] = { tick = math.floor(beat * M.PPQ + 0.5), rank = rank, i = #rows, bytes = string.char(...) }
+  end
+  local notes, others = M.notesOf(ev, endBeat or beats)
+  for _, n in ipairs(notes) do
+    row(n.start, 2, 0x90 + n.chan, n.pitch, n.vel)
+    row(n.stop, 0, 0x80 + n.chan, n.pitch, 0)
+  end
+  for _, o in ipairs(others) do
+    -- a program change and channel pressure have one data byte, the rest two
+    if o.msg == 0xC0 or o.msg == 0xD0 then row(o.beat, 1, o.msg + o.chan, o.cc)
+    else row(o.beat, 1, o.msg + o.chan, o.cc, o.value) end
   end
   table.sort(rows, function(a, b)
     if a.tick ~= b.tick then return a.tick < b.tick end
@@ -144,10 +169,7 @@ function M.build(ev, beats, name, bpm, num, den)
   local trk = { M.varlen(0) .. meta(0x03, name or ""), tempoAndMetre(bpm, num, den) }
   local last = 0
   for _, r in ipairs(rows) do
-    local e = r.e
-    local s, d2 = e.status, e.d2
-    if isOff(e) then s, d2 = 0x80 + e.status % 16, 0 end
-    trk[#trk + 1] = M.varlen(r.tick - last) .. string.char(s, e.d1 % 128, d2 % 128)
+    trk[#trk + 1] = M.varlen(r.tick - last) .. r.bytes
     last = r.tick
   end
   local endTick = math.max(math.floor((beats or 0) * M.PPQ + 0.5), last)
@@ -157,8 +179,10 @@ function M.build(ev, beats, name, bpm, num, den)
 end
 
 -- "Midi Evolver 2026-10-21 14.35.07.mid": sorts by time, safe on every system.
-function M.fileName(t)
-  return "Midi Evolver " .. os.date("%Y-%m-%d %H.%M.%S", t or os.time()) .. ".mid"
+-- With `n` above 1, "... 14.35.07 (2).mid": another in the same second.
+function M.fileName(t, n)
+  return "Midi Evolver " .. os.date("%Y-%m-%d %H.%M.%S", t or os.time()) ..
+         ((n or 1) > 1 and (" (%d)"):format(n) or "") .. ".mid"
 end
 
 ------------------------------------------------------------------------------
@@ -197,8 +221,9 @@ function M.parse(bytes)
         j = j + n
       else
         if s >= 0x80 then running = s; j = j + 1 end
-        out.events[#out.events + 1] = { tick = tick, status = running, d1 = bytes:byte(j), d2 = bytes:byte(j + 1) }
-        j = j + 2
+        local one = running >= 0xC0 and running <= 0xDF   -- one data byte
+        out.events[#out.events + 1] = { tick = tick, status = running, d1 = bytes:byte(j), d2 = one and 0 or bytes:byte(j + 1) }
+        j = j + (one and 1 or 2)
       end
     end
     i = stop

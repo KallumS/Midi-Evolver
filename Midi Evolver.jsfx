@@ -1,6 +1,6 @@
 desc:Midi Evolver - held chords grow into evolving motion
 author:kallums
-version:1.3
+version:1.4
 tags:MIDI generator evolving texture arpeggio ostinato recorder
 about:
   # Midi Evolver
@@ -9,7 +9,7 @@ about:
   arpeggio and high sparkling notes come in one after another and evolve
   for as long as you hold the keys - slowly or quickly, as you choose, and
   differently every time. Everything it plays is recorded; drag the take
-  into REAPER from the Media Explorer, or insert it on the track (both
+  into REAPER from the Media Explorer, or insert it on a track (both
   need the Midi Evolver Helper script running).
 
 in_pin:none
@@ -51,13 +51,14 @@ slider32:0<0,3,1{Off,CC1,CC11,CC1 and CC11}>-Dynamics CC
 slider33:0<0,1,1{Where Played,At Edit Cursor}>-Place Take
 slider34:0<0,19,1{Midnight Yellow,Violet Lime,Crimson Night,Obsidian,Silver Lagoon,Cobalt Flare,Emerald Glow,Ember Gold,Frostbite,Copper Tide,Plum Gold,Pebble Lemon,Graphite Tangerine,Gunmetal Blue,Slate Mint,Ink Azure,Chalk Apricot,Concrete Green,Steel Turquoise,Linen Meadow}>-Theme
 slider35:0<0,1,1{On,Off}>-Fades
+slider36:0<0,1,1{New Track,Selected Track}>-Insert On
 
 @init
 
 // ================================================================ memory map
 // Keep the table in CLAUDE.md current: overlapping regions corrupt silently.
-held_base = 0;       // 128: a key counts as held (pressed, or kept by the pedal)
-down_base = 128;     // 128: a key is physically down
+held_base = 0;       // 128: a key counts as held (pressed, or kept by the pedal): a bit for each channel it is held on
+down_base = 128;     // 128: a key is physically down: a bit a channel
 hvel_base = 256;     // 128: the velocity it was struck with
 ch_base   = 384;     // 128: the held pitches, lowest first (ch_n of them)
 ps_base   = 512;     // 16: the chord's pitch classes above its lowest note
@@ -86,14 +87,19 @@ FOCUS_MAX = 64;
 FOCUS_W  = 6;
 roll_base = 12600;   // ROLL_MAX x 5: notes for the live view (pitch, start, end, layer, vel)
 ROLL_MAX = 512;
+thru_base = 15200;   // 128: a key that passed straight through is down: a bit a channel
+pre_base = 15400;    // PRE_MAX x 4: what is sent while a first chord settles (time by vt, status, data1, data2)
+PRE_MAX  = 256;
+open_base = 16500;   // 16 x 128: a note the take has begun and not ended
 rec_base = 65536;    // REC_MAX x 4: the take (beat, status, data1, data2)
 REC_MAX  = 100000;
+bak_base = 465536;   // REC_MAX x 4: the take Clear put aside, whole, for Undo
 
 // gmem (options:gmem=MidiEvolver), shared with reascripts/Midi Evolver Helper.lua.
 // The protocol is described in CLAUDE.md; change both sides together.
 G_MAGIC = 0; G_HEART = 1; G_REQ = 2; G_KIND = 3; G_TRACK = 4; G_QN0 = 5;
 G_COUNT = 6; G_TEMPO = 7; G_NUM = 8; G_DEN = 9; G_PLACE = 10; G_DONE = 11;
-G_RESULT = 12; G_LEN = 13; G_INST = 14; G_DONEINST = 15; G_FLAGS = 16;
+G_RESULT = 12; G_LEN = 13; G_INST = 14; G_DONEINST = 15; G_TARGET = 16;
 G_MSGLEN = 199; G_MSG = 200; G_EVENTS = 1000;
 ME_MAGIC = 7301;     // "this is protocol 1"
 
@@ -449,6 +455,7 @@ function apply_sliders() local(i, n, k) (
   pedal_on  = slider31;
   dyn_cc    = slider32;
   place_mode = slider33;
+  insert_on  = slider36;
   // Layers come in one after another as the energy rises - Belkin's
   // crescendo by adding instruments in order, with the last kept back for
   // the climax (decision 0003). The first layer that is on always plays.
@@ -705,7 +712,10 @@ function step_bass(t) local(p, g, s, v, bb) (
   s = fmodp(floor((t - origin) / g + 0.5), max(1, floor(bb / g + 0.5)));
   // On a weak strike now and then, the fifth; near the top, the octave above
   // on the bar's last strike.
-  (s > 0 && coin(0, 0.3 * change * e_now)) ? ( p += p + 7 > 47 + 12 * L_oct[0] ? -5 : 7; );
+  // - but only a fifth that is held: over an altered or an inverted chord it
+  // would grind (G against the Ab of C Eb Ab), so there the root stays (0011).
+  // The coin is thrown either way, so a variation keeps its other choices.
+  (s > 0 && coin(0, 0.3 * change * e_now) && cpc_base[7]) ? ( p += p + 7 > 47 + 12 * L_oct[0] ? -5 : 7; );
   (e_now > 0.8 && s == floor(bb / g + 0.5) - 1 && coin(0, 0.5 * change)) ? p += 12;
   v = 58 + 50 * e_now + (s == 0 ? 8 : 0) + jit();
   layer_off(0, t);
@@ -974,6 +984,68 @@ function send_dyn(t) local(v, i, j, dup, ch) (
   );
 );
 
+// ================================================================ the take
+// One message into the take. Room is always kept to end every note the take
+// has begun, so a take that fills up closes there, whole, and says so.
+function rec_put(beat, s, d1, d2) local(p, k, kind, i) (
+  take_live ? (
+    kind = s & 0xF0;
+    k = kind == 0x90 || kind == 0x80 ? open_base + (s & 0x0F) * 128 + d1 : -1;
+    kind == 0x90 && d2 == 0 ? kind = 0x80;
+    rec_n + 1 + open_n + (kind == 0x90 && !k[0] ? 1 : 0) - (kind == 0x80 && k[0] ? 1 : 0) <= REC_MAX ? (
+      p = rec_base + rec_n * 4;
+      p[0] = beat; p[1] = s; p[2] = d1; p[3] = d2;
+      rec_n += 1;
+      kind == 0x90 ? ( rec_notes += 1; !k[0] ? ( k[0] = 1; open_n += 1; ); );
+      (kind == 0x80 && k[0]) ? ( k[0] = 0; open_n -= 1; );
+    ) : (
+      i = 0;
+      loop(2048,
+        open_base[i] ? (
+          p = rec_base + rec_n * 4;
+          p[0] = beat; p[1] = 0x80 | floor(i / 128); p[2] = i % 128; p[3] = 0;
+          rec_n += 1; open_base[i] = 0;
+        );
+        i += 1;
+      );
+      open_n = 0;
+      take_len = beat; take_live = 0; take_ready = 1; take_end_req = 0; rec_on = 0;
+      full_note = 1;   // the window says so
+    );
+  );
+);
+
+// A new take, at beat t. With Held Keys on Played your first keys sound while
+// the chord is still settling, so the take begins with the first of them, and
+// what was sent since then (pre_base) goes in with its own times.
+function take_begin(t) local(lead, i, p) (
+  lead = pre_on ? max(0, vt + (t - bt) - pre_vt) : 0;
+  rec_n = 0; rec_notes = 0; take_live = 1; take_ready = 0; take_kind = rec_on ? 2 : 1;
+  memset(open_base, 0, 2048); open_n = 0;
+  rt = lead - (t - bt); rt_blk = rt;
+  take_qn0 = play_now ? max(0, t - lead) : -1;
+  take_tempo = tempo; take_num = ts_num > 0 ? ts_num : 4; take_den = ts_denom > 0 ? ts_denom : 4;
+  take_jumped = 0;
+  take_id += 1;
+  pre_on ? (
+    i = 0;
+    loop(pre_n, p = pre_base + i * 4; rec_put(max(0, p[0] - pre_vt), p[1], p[2], p[3]); i += 1; );
+  );
+);
+
+// A message just sent, on its way into the take - or kept aside, if it
+// belongs to a chord that is still settling.
+function rec_add(off, s, d1, d2) local(p, at) (
+  at = vt + off * bps;
+  (pre_on && at > pre_vt - bps) ? (
+    pre_n < PRE_MAX ? (
+      p = pre_base + pre_n * 4;
+      p[0] = at; p[1] = s; p[2] = d1; p[3] = d2;
+      pre_n += 1;
+    );
+  ) : rec_put(max(0, rt_blk + off * bps), s, d1, d2);
+);
+
 // ================================================================ holding
 function hold_begin(t) local(sd) (
   holding = 1;
@@ -989,12 +1061,7 @@ function hold_begin(t) local(sd) (
   // take made with Record waits for Drag Out, Insert or Clear: a hold
   // afterwards plays but is not kept, so it can never be lost by touching a key.
   (!take_live && !(take_kind == 2 && take_ready && !rec_on)) ? (
-    rec_n = 0; rec_notes = 0; take_live = 1; take_ready = 0; take_kind = rec_on ? 2 : 1;
-    rt = -(t - bt); rt_blk = rt;
-    take_qn0 = play_now ? t : -1;
-    take_tempo = tempo; take_num = ts_num > 0 ? ts_num : 4; take_den = ts_denom > 0 ? ts_denom : 4;
-    take_jumped = 0;
-    take_id += 1;
+    take_begin(t);
   );
   e_now = energy_at(0);
   dyn_last = -1;
@@ -1025,52 +1092,77 @@ function chord_settle(t) (
       L_act[0] && ch_root != bass_root ? ( L_next[0] = t; );
     );
     bass_root = ch_root;
-  ) : (
-    holding ? hold_end(t);
+  ) : holding ? hold_end(t) : (
+    // a key tapped and let go before it settled began no hold, but while
+    // recording it was played, so the recording begins with it
+    (pre_on && pre_n > 0 && rec_on && !take_live) ? ( !play_now ? origin = t; take_begin(t); );
   );
-);
-
-// ================================================================ the take
-function rec_add(off, s, d1, d2) local(p) (
-  (take_live && rec_n < REC_MAX) ? (
-    p = rec_base + rec_n * 4;
-    // (a key let through just before its hold began is moved to the start)
-    p[0] = max(0, rt_blk + off * bps); p[1] = s; p[2] = d1; p[3] = d2;
-    rec_n += 1;
-    ((s & 0xF0) == 0x90 && d2 > 0) ? rec_notes += 1;
-  );
+  pre_on = 0; pre_n = 0;
 );
 
 // ================================================================ input
-function key_event(t, m1, m2, m3) local(st, chn, wasdn, i) (
-  st = m1 & 0xF0; chn = m1 & 0x0F;
-  (in_chan == 0 || chn == in_chan - 1) ? (
-    (st == 0x90 && m3 > 0) ? (
-      down_base[m2] = 1; held_base[m2] = 1; hvel_base[m2] = m3;
+// A key belongs to the channel it was struck on, and its release goes where
+// its press went, whatever Keys From says by then: a chord held through a
+// change of Keys From still ends when it is let go, and a key that passed
+// straight through is let go by the instrument too. The pedal likewise
+// (pedal_down and pedal_thru have a bit for each channel).
+function key_free(t, p, b) (
+  held_base[p] & b ? (
+    held_base[p] -= b;
+    (!held_base[p] && chord_due < 0) ? chord_due = t + settle_beats;
+  );
+);
+function pedal_lift(t) local(i, c, b) (
+  i = 0;
+  loop(128,
+    held_base[i] != down_base[i] ? (
+      c = 0;
+      loop(16, b = 1 << c; !(down_base[i] & b) ? key_free(t, i, b); c += 1; );
+    );
+    i += 1;
+  );
+);
+function key_event(t, m1, m2, m3) local(st, chn, b, mine) (
+  st = m1 & 0xF0; chn = m1 & 0x0F; b = 1 << chn;
+  mine = in_chan == 0 || chn == in_chan - 1;
+  (st == 0x90 && m3 > 0) ? (
+    mine ? (
+      // your own keys sound before the chord has settled: kept for the take
+      (keys_thru && !holding && !pre_on && (!take_live || take_end_req)) ? ( pre_on = 1; pre_n = 0; pre_vt = vt + (t - bt); );
+      down_base[m2] |= b; held_base[m2] |= b; hvel_base[m2] = m3;
       // your own key, let through, is a note like any other (layer 5), so a
       // generated note on the same pitch strikes it again but never ends it
       keys_thru ? ( L_ch[5] = chn; L_lvl[5] = 1; note_on(t, 5, m2, m3, -1); );
       chord_due < 0 ? chord_due = t + settle_beats;
+    ) : ( thru_base[m2] |= b; );
+    mine;
+  ) : (st == 0x80 || st == 0x90) ? (
+    (down_base[m2] & b) ? (
+      down_base[m2] -= b;
+      (pedal_on && pedal_down) ? 0 : key_free(t, m2, b);
+      // (nothing to end if it was struck while Held Keys was Muted)
+      L_ch[5] = chn; note_off_pitch(t, 5, m2);
       1;
-    ) : (st == 0x80 || (st == 0x90 && m3 == 0)) ? (
-      wasdn = down_base[m2];
-      down_base[m2] = 0;
-      (pedal_on && pedal_down) ? 0 : ( held_base[m2] = 0; chord_due < 0 ? chord_due = t + settle_beats; );
-      (keys_thru && wasdn) ? ( L_ch[5] = chn; note_off_pitch(t, 5, m2); );
+    ) : (thru_base[m2] & b) ? (
+      thru_base[m2] -= b;
+      0;
+    ) : mine;
+  ) : (st == 0xB0 && m2 == 64) ? (
+    m3 >= 64 ? (
+      (mine && pedal_on) ? ( pedal_down |= b; 1; ) : ( pedal_thru |= b; 0; );
+    ) : (pedal_down & b) ? (
+      pedal_down -= b;
+      !pedal_down ? pedal_lift(t);
       1;
-    ) : (st == 0xB0 && m2 == 64 && pedal_on) ? (
-      pedal_down = m3 >= 64;
-      !pedal_down ? (
-        i = 0;
-        loop(128, (held_base[i] && !down_base[i]) ? ( held_base[i] = 0; chord_due < 0 ? chord_due = t + settle_beats; ); i += 1; );
-      );
-      1;
-    ) : (st == 0xB0 && (m2 == 120 || m2 == 123)) ? (
-      memset(held_base, 0, 128); memset(down_base, 0, 128); pedal_down = 0;
-      chord_due = t;
-      q_add(t, m1, m2, m3);
-      1;
-    ) : 0;
+    ) : (pedal_thru & b) ? (
+      pedal_thru -= b;
+      0;
+    ) : (mine && pedal_on);
+  ) : (mine && st == 0xB0 && (m2 == 120 || m2 == 123)) ? (
+    memset(held_base, 0, 128); memset(down_base, 0, 128); pedal_down = 0;
+    chord_due = t;
+    q_add(t, m1, m2, m3);
+    1;
   ) : 0;
 );
 
@@ -1102,7 +1194,7 @@ function run_to(tb) local(go, tmin, kind, idx, i) (
 function panic() local(i) (
   all_off(bt);
   memset(held_base, 0, 128); memset(down_base, 0, 128);
-  pedal_down = 0; chord_due = -1; holding = 0; ch_n = 0; ch_m = 0;
+  pedal_down = 0; chord_due = -1; holding = 0; ch_n = 0; ch_m = 0; pre_on = 0; pre_n = 0;
   i = 0; loop(NL, L_act[i] = 0; i += 1; );
   (take_live && !rec_on) ? ( take_len = rt_blk + (bt_end - bt); take_end_req = 1; );
 );
@@ -1114,7 +1206,10 @@ function record_toggle() (
     (take_live && !holding) ? ( take_len = rt_blk; take_end_req = 1; );
   ) : (
     rec_on = 1;
-    !holding ? ( take_live = 0; rec_n = 0; rec_notes = 0; take_ready = 0; take_kind = 2; );
+    // Clicked during a hold that is being kept: that hold is the start of the
+    // recording, and is waited for like the rest of it. (If it isn't being
+    // kept - a recording is waiting - the next hold starts the new one.)
+    holding ? ( take_live ? take_kind = 2; ) : ( take_live = 0; rec_n = 0; rec_notes = 0; take_ready = 0; take_kind = 2; );
   );
 );
 
@@ -1168,6 +1263,8 @@ rt_blk = rt;
 // What the window asked for since the last block.
 panic_req ? ( panic_req = 0; panic(); );
 rec_req ? ( rec_req = 0; record_toggle(); );
+// Sustain Pedal set to Ignored with the pedal down: it holds nothing now.
+(!pedal_on && pedal_down) ? ( pedal_down = 0; pedal_lift(bt); );
 
 holding ? (
   e_now = energy_at((vt - hold_vt0) / (pace * bar_beats()));
@@ -1369,6 +1466,19 @@ function key_step(id) local(d) (
 function hint(str) (
   (w_hot || (w_id > 0 && focus_id == w_id)) ? ( hint_on = 1; ui_hint = str; );
 );
+// The take put aside by Clear, and brought back whole by Undo: its messages
+// as well as what is said about them, since a hold in between writes over it.
+function take_aside() (
+  memcpy(bak_base, rec_base, rec_n * 4);
+  clear_n = rec_n; clear_len = take_len; clear_ready = take_ready; clear_notes = rec_notes; clear_kind = take_kind;
+  clear_qn0 = take_qn0; clear_tempo = take_tempo; clear_num = take_num; clear_den = take_den; clear_jumped = take_jumped;
+  rec_n = 0; rec_notes = 0; take_ready = 0; take_kind = 0;
+);
+function take_back() (
+  memcpy(rec_base, bak_base, clear_n * 4);
+  rec_n = clear_n; take_len = clear_len; take_ready = clear_ready; rec_notes = clear_notes; take_kind = clear_kind;
+  take_qn0 = clear_qn0; take_tempo = clear_tempo; take_num = clear_num; take_den = clear_den; take_jumped = clear_jumped;
+);
 function set_status(str) ( strcpy(#status, str); undo_clear_on = 0; );
 
 function bwid(label, minw) local(tw, th) (
@@ -1558,7 +1668,8 @@ function set_slider(n, v) (
   n == 30 ? ( slider30 = v; sliderchange(slider30); ) :
   n == 31 ? ( slider31 = v; sliderchange(slider31); ) :
   n == 32 ? ( slider32 = v; sliderchange(slider32); ) :
-  n == 33 ? ( slider33 = v; sliderchange(slider33); );
+  n == 33 ? ( slider33 = v; sliderchange(slider33); ) :
+  n == 36 ? ( slider36 = v; sliderchange(slider36); );
   apply_sliders();
   undo_pt = 1;
 );
@@ -1593,6 +1704,7 @@ function send_take(kind) local(i, n, tr) (
   gmem[G_NUM] = take_num > 0 ? take_num : 4;
   gmem[G_DEN] = take_den > 0 ? take_den : 4;
   gmem[G_PLACE] = place_mode;
+  gmem[G_TARGET] = insert_on;
   gmem[G_LEN] = take_len;
   gmem[G_INST] = inst_id;
   req_id = max(gmem[G_REQ], gmem[G_DONE]) + 1;
@@ -1650,7 +1762,13 @@ fl_n = 0; reg_on = 1; hint_on = 0;
 
 // The message bar is drawn last, over anything scrolled beneath it, but it
 // comes first in the Tab order, so its buttons are registered now.
+full_note ? (
+  full_note = 0;
+  set_status("The take is full, so it ends here, with every note finished. Drag Out or Insert puts it in your project.");
+);
 status_on = strlen(#status) > 0;
+// Not while a take is being written, and never over a recording made since.
+undo_ok = !take_live && !(take_kind == 2 && rec_n > 0) && !rec_on;
 opt_w = bwid("Options", 84);
 opt_x = gfx_w - pad - opt_w;
 dis_w = bwid("Dismiss", 84);
@@ -1669,7 +1787,7 @@ bar_n = max(wrap_text("The helper didn’t answer. In REAPER’s Actions list, r
             max(wrap_text(#status, 0, 0, nw, bar_lh, 0), wrap_text(#bar_last, 0, 0, nw, bar_lh, 0)));
 bar_h = bar_under ? bar_n * bar_lh : max(ch, bar_n * bar_lh);
 top_h = bar_y + bar_h + 8 * ui_s;
-(status_on && undo_clear_on) ? focus_add(114, und_x, pad, und_w, ch, 1);
+(status_on && undo_clear_on && undo_ok) ? focus_add(114, und_x, pad, und_w, ch, 1);
 status_on ? focus_add(113, dis_x, pad, dis_w, ch, 1);
 focus_add(110, opt_x, pad, opt_w, ch, 1);
 
@@ -1930,14 +2048,14 @@ bw = max(bwid("Record", 96), bwid("Recording", 96)); bx = flow(bw);
 btn(120, bx, flow_y, bw, ch, lbl, rec_on) ? (
   rec_req = 1;
   rec_on ? set_status("Stopped recording. Drag Out or Insert puts the take in your project.")
+         : (holding && take_live) ? set_status("Recording — this hold and every one after it go into one take, with the pauses between. Click Recording to stop.")
+         : holding ? set_status("Recording starts with your next hold. Until then the take you recorded before is kept.")
          : set_status("Recording — every hold from now on goes into one take, with the pauses between. Click Recording to stop.");
 );
 hint("Record: keep every hold in one take until you click again. Without it, the take is your last hold.");
 bw = bwid("Clear", 72); bx = flow(bw);
 ubtn(121, bx, flow_y, bw, ch, "Clear", rec_n > 0 && !take_live) ? (
-  clear_n = rec_n; clear_len = take_len; clear_ready = take_ready;
-  clear_notes = rec_notes; clear_kind = take_kind;
-  rec_n = 0; rec_notes = 0; take_ready = 0; take_kind = 0;
+  take_aside();
   set_status("Cleared the take.");
   undo_clear_on = 1;
 );
@@ -1953,22 +2071,30 @@ ubtn(123, bx, flow_y, bw, ch, "Insert", take_ready && !take_live && !waiting) ? 
   send_take(2);
   !helper_on ? set_status("Insert needs the helper. In REAPER’s Actions list, run “Midi Evolver Helper”, then click Insert again.");
 );
-hint("Insert: put the take on this track as a new MIDI item, where it was played or at the edit cursor.");
+hint("Insert: put the take on a track of its own, or the one you selected, as a new MIDI item.");
 y = flow_y + ch + gap;
 
 gcols = clampv(floor((gfx_w - 2 * pad + gap) / (150 * ui_s + gap)), 1, 4);
 gw = floor((gfx_w - 2 * pad - (gcols - 1) * gap) / gcols);
 cell(0, gcols, gw, y);
+// never this track: the take's notes would be heard here as keys (0013)
+optctl(125, cell_x, cell_y, gw, fh, "Insert On", slider36, 1) ? set_slider(36, fld_val);
+ctl_txt(slider36 ? "Selected Track" : "New Track", C_TEXT);
+hint("Insert On: a new track beside this one, ready for an instrument, or the track you have selected in REAPER.");
+cell(1, gcols, gw, y);
 optctl(124, cell_x, cell_y, gw, fh, "Place Take", slider33, 1) ? set_slider(33, fld_val);
 ctl_txt(slider33 ? "At Edit Cursor" : "Where Played", C_TEXT);
 hint("Place Take: where Insert puts it — where it was played (if REAPER was playing then), or at the edit cursor.");
-y += fh + 8 * ui_s;
+y += ceil(2 / gcols) * (fh + gap) - gap + 8 * ui_s;
 
 // what is in the take, and whether the helper is there
 gfx_setfont(2);
 lh2 = gfx_texth + 3 * ui_s;
 take_live ? (
-  sprintf(#ti, "%s %.1f bars so far, %d notes.", take_kind == 2 ? "Recording:" : "Keeping this hold:", max(0, rt) / bb, rec_notes);
+  sprintf(#ti, "%s %.1f bars so far, %d notes.%s", take_kind == 2 ? "Recording:" : "Keeping this hold:", max(0, rt) / bb, rec_notes,
+          rec_n + open_n > 0.9 * REC_MAX ? " The take is nearly full, and ends when it is." : "");
+) : (rec_on && holding) ? (
+  strcpy(#ti, "Recording starts with your next hold.");
 ) : (take_ready && take_kind == 2) ? (
   sprintf(#ti, "The take: %.1f bars, %d notes, recorded. New holds aren’t kept until you clear it or record again.", take_len / bb, rec_notes);
 ) : take_ready ? (
@@ -2031,8 +2157,8 @@ setx(C_SEP);
 gfx_line(0, top_h - 1, gfx_w, top_h - 1);
 
 (status_on && undo_clear_on) ? (
-  btn(114, und_x, pad, und_w, ch, "Undo", 0) ? (
-    rec_n = clear_n; take_len = clear_len; take_ready = clear_ready; rec_notes = clear_notes; take_kind = clear_kind;
+  ubtn(114, und_x, pad, und_w, ch, "Undo", undo_ok) ? (
+    take_back();
     set_status("The take is back.");
   );
   hint("Undo: bring back the take you cleared.");
