@@ -32,6 +32,18 @@
         <changelog><![CDATA[Themes: Options → Theme shows the window in any of Kalibre's eleven colour themes. What a click changes now fades (Fades in the same menu turns them off). No line under a chosen button: its colour says it's chosen.]]></changelog>
         <source main="main">https://raw.githubusercontent.com/KallumS/Midi-Evolver/fe2192e38fbf84aa51d0670e32ef1e682f95c86f/Midi%20Evolver.jsfx</source>
       </version>
+      <version name="1.2" author="kallums" time="2026-12-28T16:34:44Z">
+        <changelog><![CDATA[Twenty-one themes to choose from: ten new, and the earlier ones further apart, each with its own colour of button. Every word still reads clearly in all of them.]]></changelog>
+        <source main="main">https://raw.githubusercontent.com/KallumS/Midi-Evolver/601ac593fe7b2ceadaf030d4600e9a8063a32c31/Midi%20Evolver.jsfx</source>
+      </version>
+      <version name="1.3" author="kallums" time="2026-12-28T19:32:29Z">
+        <changelog><![CDATA[Twenty themes to choose from now: Porcelain is gone. Whichever other theme you use stays as it is.]]></changelog>
+        <source main="main">https://raw.githubusercontent.com/KallumS/Midi-Evolver/43e020cb711d41489a033955cebad060a4c5a691/Midi%20Evolver.jsfx</source>
+      </version>
+      <version name="1.4" author="kallums" time="2026-12-30T15:13:38Z">
+        <changelog><![CDATA[Update Midi Evolver Helper to 1.1 as well. Insert puts the take on a new track, or the one you select (Insert On), so Midi Evolver no longer plays over it. Recordings are safer: Record clicked during a hold keeps that hold, Undo after Clear brings back the whole take, the first notes are recorded when Held Keys is Played, and a take that fills up says so and ends cleanly. Keys and the pedal always let go, whatever setting you change while holding. The bass plays a fifth only if you hold it, so it no longer clashes with inverted, augmented or diminished chords. Not yet run in REAPER - checked in ysfx.]]></changelog>
+        <source main="main">https://raw.githubusercontent.com/KallumS/Midi-Evolver/f6a4d62d672c45e030e9e1ada25a54f7d1e38e2e/Midi%20Evolver.jsfx</source>
+      </version>
     </reapack>
 
     <reapack name="Midi Evolver Helper.lua" type="script" desc="Midi Evolver Helper">
@@ -40,6 +52,12 @@
         <source main="main" file="Midi Evolver Helper.lua">https://raw.githubusercontent.com/KallumS/Midi-Evolver/ce686b40ef4a6d2863f93e19c39acbbaa8c82210/reascripts/Midi%20Evolver%20Helper.lua</source>
         <source file="me_midi.lua">https://raw.githubusercontent.com/KallumS/Midi-Evolver/ce686b40ef4a6d2863f93e19c39acbbaa8c82210/reascripts/me_midi.lua</source>
         <source file="me_place.lua">https://raw.githubusercontent.com/KallumS/Midi-Evolver/ce686b40ef4a6d2863f93e19c39acbbaa8c82210/reascripts/me_place.lua</source>
+      </version>
+      <version name="1.1" author="kallums" time="2026-12-30T15:13:38Z">
+        <changelog><![CDATA[For Midi Evolver 1.4: update both. Insert puts the take on a new track, or the one you select, never on Midi Evolver's own. Drag Out never writes over a file, and says when a save failed. Very short notes are the same in both, and Insert keeps pitch bends, program changes and pressure. Not yet run in REAPER.]]></changelog>
+        <source main="main" file="Midi Evolver Helper.lua">https://raw.githubusercontent.com/KallumS/Midi-Evolver/f6a4d62d672c45e030e9e1ada25a54f7d1e38e2e/reascripts/Midi%20Evolver%20Helper.lua</source>
+        <source file="me_midi.lua">https://raw.githubusercontent.com/KallumS/Midi-Evolver/f6a4d62d672c45e030e9e1ada25a54f7d1e38e2e/reascripts/me_midi.lua</source>
+        <source file="me_place.lua">https://raw.githubusercontent.com/KallumS/Midi-Evolver/f6a4d62d672c45e030e9e1ada25a54f7d1e38e2e/reascripts/me_place.lua</source>
       </version>
     </reapack>
 
