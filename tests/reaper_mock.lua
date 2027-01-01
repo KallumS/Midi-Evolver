@@ -61,6 +61,34 @@ local api = {
   CountTracks = function(_) return #P.tracks end,
   GetTrack = function(_, i) return P.tracks[i + 1] end,
   GetSelectedTrack = function(_, i) return P.selTracks[i + 1] end,
+  CountSelectedTracks = function(_) return #P.selTracks end,
+  -- InsertTrackAtIndex(integer idx, boolean wantDefaults): idx clamped to 0..the number of tracks
+  InsertTrackAtIndex = function(idx, defaults)
+    if math.type(idx) ~= "integer" or type(defaults) ~= "boolean" then error("InsertTrackAtIndex(idx, wantDefaults)") end
+    if P.undoDepth < 1 then error("a track made outside the undo block") end
+    local t = { kind = "track", name = "", items = {}, fx = {}, recFx = {}, alive = true, new = true, refuses = P.newRefuses }
+    table.insert(P.tracks, math.max(0, math.min(#P.tracks, idx)) + 1, t)
+  end,
+  DeleteTrack = function(track)
+    for i, t in ipairs(P.tracks) do if t == track then table.remove(P.tracks, i); return end end
+    error("DeleteTrack: no such track")
+  end,
+  TrackList_AdjustWindows = function(isMinor) if type(isMinor) ~= "boolean" then error("TrackList_AdjustWindows(isMinor)") end end,
+  -- number GetMediaTrackInfo_Value(tr, parmname)
+  GetMediaTrackInfo_Value = function(track, parm)
+    if parm == "IP_TRACKNUMBER" then      -- 1-based, 0 not found
+      for i, t in ipairs(P.tracks) do if t == track then return i + 0.0 end end
+      return 0.0
+    elseif parm == "I_FOLDERDEPTH" then return (track.depth or 0) + 0.0   -- 1 a folder parent, <0 the last in a folder
+    elseif parm == "B_MAINSEND" then return track.noMain and 0.0 or 1.0 end
+    error("mock has no track value " .. parm)
+  end,
+  GetParentTrack = function(track) return track.parent end,
+  GetSetMediaTrackInfo_String = function(track, parm, value, set)
+    if parm ~= "P_NAME" then error("mock has no track string " .. parm) end
+    if set then track.name = value end
+    return true, track.name
+  end,
   TrackFX_GetCount = function(track) return #track.fx end,
   TrackFX_GetRecCount = function(track) return #track.recFx end,
   -- boolean retval, string buf = TrackFX_GetFXName(track, fx); fx + 0x1000000: record input FX
@@ -167,7 +195,7 @@ function P.reset()
   P.tracks, P.selTracks, P.gmem, P.attached = {}, {}, {}, nil
   P.project, P.tempo, P.num, P.den, P.cursor = "", 120, 4, 4, 0
   P.undoDepth, P.undoNames, P.explorer, P.options, P.calls = 0, {}, {}, {}, {}
-  P.deferred, P.atexit = nil, nil
+  P.deferred, P.atexit, P.newRefuses = nil, nil, nil
 end
 
 -- What the JSFX's send_take() leaves in gmem: events { beat, status, d1, d2 }.
@@ -188,6 +216,7 @@ function P.request(id, kind, opts)
   g[9] = o.den or 4
   g[10] = o.place or 0
   g[13] = o.len or 4
+  g[16] = o.onto or 0
   g[14] = o.inst or 4242
   g[2] = id
 end

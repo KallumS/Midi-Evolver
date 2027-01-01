@@ -1,6 +1,7 @@
 # 0007. The take: the last hold kept by itself, Record to gather, never lost to a touch
 
-Taken 2026-10-21. Stands.
+Taken 2026-10-21. Stands, but for one line: a recorded take also stays after
+Drag Out and Insert, until Clear or a new Record ([0012](0012-a-take-is-never-lost-or-mixed.md)).
 
 ## Context
 

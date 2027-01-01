@@ -37,7 +37,7 @@ C.ok(sorted, "decode puts the messages in time order")
 
 local notes, ccs = M.notesOf(ev, 4)
 C.eq(#notes, 4, "four notes")
-C.eq(#ccs, 1, "one controller")
+C.eq(#ccs, 2, "one controller and one pitch bend")
 local byStart = {}
 for _, n in ipairs(notes) do byStart[#byStart + 1] = ("%g:%d:%g:%d:%d"):format(n.start, n.pitch, n.len, n.vel, n.chan) end
 table.sort(byStart)
@@ -90,9 +90,58 @@ local pb = nil
 for _, e in ipairs(f.events) do if e.status == 0xE0 then pb = e end end
 C.ok(pb and pb.d2 == 64 and pb.tick == 2 * 960, "a pitch bend is written where it was")
 
+-- very short notes: Drag Out's file and Insert's notes agree
+local function take(list) return M.decode(function(i) return list[i + 1] end, #list / 4) end
+-- the file's notes, by its own ons and offs, as "start-end:pitch:channel"; and what does not pair
+local function fileNotes(events)
+  local open, out, bad = {}, {}, 0
+  for _, e in ipairs(events) do
+    local key = e.status % 16 * 128 + e.d1
+    if e.status >= 0x90 and e.status <= 0x9F then
+      if open[key] then bad = bad + 1 end
+      open[key] = e.tick
+    elseif e.status >= 0x80 and e.status <= 0x8F then
+      if open[key] then out[#out + 1] = ("%d-%d:%d:%d"):format(open[key], e.tick, e.d1, e.status % 16) else bad = bad + 1 end
+      open[key] = nil
+    end
+  end
+  for _ in pairs(open) do bad = bad + 1 end
+  table.sort(out)
+  return out, bad
+end
+local function insertNotes(evs, stop)
+  local out = {}
+  for _, n in ipairs((M.notesOf(evs, stop))) do
+    out[#out + 1] = ("%d-%d:%d:%d"):format(math.floor(n.start * 960 + 0.5), math.floor(n.stop * 960 + 0.5), n.pitch, n.chan)
+  end
+  table.sort(out)
+  return out
+end
+local function agree(list, want, what)
+  local evs = take(list)
+  local got, bad = fileNotes(M.parse(M.build(evs, 4, "", 120, 4, 4)).events)
+  C.eqList(got, want, what)
+  C.eq(bad, 0, "... every start with its end")
+  C.eqList(insertNotes(evs, 4), want, "... and Insert's are the same")
+end
+agree({ 0, 0x90, 60, 90, 0.0001, 0x80, 60, 0 }, { "0-15:60:0" }, "a note too short for a tick is a sixty-fourth of a beat long")
+agree({ 0, 0x90, 60, 90, 0.0001, 0x80, 60, 0, 0.01, 0x90, 60, 80, 1, 0x80, 60, 0 }, { "0-10:60:0", "10-960:60:0" },
+      "... but never runs into the same note struck again")
+agree({ 0, 0x90, 60, 90, 0.0002, 0x80, 60, 0, 0.0003, 0x90, 60, 80, 1, 0x80, 60, 0 }, { "0-960:60:0" },
+      "one pitch struck twice within a tick is one note")
+agree({ 0, 0x90, 60, 90, 1.00003, 0x90, 60, 80, 2, 0x80, 60, 0 }, { "0-960:60:0", "960-1920:60:0" },
+      "a note struck again before its end ends there")
+agree({ 0, 0x80, 60, 0, 1, 0x90, 60, 80 }, { "960-3840:60:0" }, "an end with no start is left out, and a start with no end ends with the take")
+local one = M.build(take({ 0, 0xC2, 5, 0, 0, 0xD2, 90, 0, 0, 0x92, 60, 90, 1, 0x82, 60, 0 }), 4, "", 120, 4, 4)
+C.ok(one:find("\0\xC2\5\0\xD2\90\0\x92\60\90", 1, true), "a program change and channel pressure are one data byte each")
+local onef = M.parse(one)
+C.ok(onef and #onef.events == 4 and onef.events[4].tick == 960, "... and the file still reads back")
+
 -- the file name
 local nm = M.fileName(os.time({ year = 2026, month = 10, day = 21, hour = 14, min = 35, sec = 7 }))
 C.eq(nm, "Midi Evolver 2026-10-21 14.35.07.mid", "a take's file is named for when it was saved")
+C.eq(M.fileName(os.time({ year = 2026, month = 10, day = 21, hour = 14, min = 35, sec = 7 }), 2),
+     "Midi Evolver 2026-10-21 14.35.07 (2).mid", "a second file in the same second has a number")
 C.ok(not nm:find("[/\\:*?\"<>|]"), "the name has nothing a file system refuses")
 
 C.done()

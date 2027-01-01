@@ -22,8 +22,10 @@
     "kit/runtime/jsfx.js",
     "kit/gfx.js",
     "kit/live.js",
+    "clock.js",
     "actions.js",
-    "kit/jsfx_device.js"
+    "kit/jsfx_device.js",
+    "look.js"
   ],
   "window": [
     860,

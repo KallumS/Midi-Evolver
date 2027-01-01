@@ -31,9 +31,10 @@ when REAPER's own docs disagree, the docs win and this file is corrected.
 | `tools/host.cpp`, `tools/build_host.sh` | The JSFX run headlessly in ysfx (AutoCC's uihost, plus MIDI out, tempo and transport). |
 | `tools/enginecheck.py` | What the JSFX plays, checked through the host. |
 | `tools/uicheck.py` | The window, checked through the host (AutoCC's checker for this window), and the gmem protocol on both sides. |
+| `tools/takecheck.py` | A performance played into the JSFX, its take through the helper: what was heard against the take, the file and the item (`tests/roundtrip.lua` compares). |
 | `tools/demo.py` | A hold printed bar by bar as note names. **Read it before and after any musical change.** |
 | `tools/bite.py` | Breaks the JSFX on purpose in a copy and runs a checker: proves a check bites. |
-| `tools/test.sh` | Every suite. |
+| `tools/test.sh` | Every suite, side by side. Fails without the host (`LUA_ONLY=1` to go without). |
 | `tests/` | The helper's Lua tests (`test_midi`, `test_helper`) and the mocked REAPER. |
 | `docs/decisions/` | Why things are the way they are, one file per decision. |
 | `docs/sessions/` | What happened in a session, written at the end of it. |
@@ -104,7 +105,14 @@ a little spread is one change and one hold start. The chord is a **ladder**:
 its pitch classes above the lowest key, `tone(i, base)` the i-th rung above
 `base`. Patterns store rungs, not pitches, so a new chord is followed at the
 next step; the bass restrikes and the pad re-voices at once. One key alone is
-a root with its fifth.
+a root with its fifth. The bass moves to a fifth only if it is held
+([0011](docs/decisions/0011-the-bass-takes-only-a-fifth-that-is-held.md)).
+
+**A key belongs to the channel it was struck on**: `held_base` and `down_base`
+have a bit for each channel, `thru_base` marks keys that passed straight
+through, and `pedal_down` / `pedal_thru` do the same for the pedal. A release
+goes where its press went, so no setting changed mid-hold can leave a note
+sounding.
 
 **Colour tones** ([0005](docs/decisions/0005-colour-tones-never-a-semitone-from-the-chord.md)):
 a whole tone above a chord tone, never a semitone from any (C E G gives D and
@@ -153,7 +161,12 @@ it gathers holds and the pauses between (`take_kind` 2), and **a recorded
 take is not replaced by a later hold** until it is cleared or Record starts
 again. A take ends at the end of the block that holds its last note-offs
 (`take_end_req`). It is saved in `@serialize`. Times are beats on the take's
-own clock.
+own clock. Never lost, mixed or unfinished
+([0012](docs/decisions/0012-a-take-is-never-lost-or-mixed.md)): with Held Keys
+on Played, what is sent while a first chord settles waits in `pre_base` and
+`take_begin` puts it in; `rec_put` keeps room to end every open note
+(`open_base`, `open_n`) and closes the take when that is all that is left;
+Clear copies the take to `bak_base` for Undo.
 
 ### Memory map (keep this current; overlaps are silent corruption)
 
@@ -173,7 +186,11 @@ own clock.
 | input `ev_base` | 10000 | 512 × 4 |
 | keyboard stops `focus_base` (window) | 12100 | 64 × 6 |
 | live view `roll_base` (window reads) | 12600 | 512 × 5 |
+| keys passed through `thru_base` | 15200 | 128 |
+| sent while a chord settles `pre_base` | 15400 | 256 × 4 |
+| notes open in the take `open_base` | 16500 | 16 × 128 |
 | the take `rec_base` | 65536 | 100000 × 4 |
+| the take put aside by Clear `bak_base` | 465536 | 100000 × 4 |
 | (the checker's log, gmem copy) | 3000000, 6000000 | |
 
 ## 3. The window
@@ -189,7 +206,7 @@ Its rules are this window's ([0008](docs/decisions/0008-the-window-follows-apple
   that is off; `C_WARN_TEXT` for a warning in words, never the house red;
 - the ground is the house `#23272E` (AutoCC's is darker; COLOUR.md wins);
 - every control registers with `focus_mark` in reading order and starts
-  its hint with its own name; a chosen button carries the ink bar;
+  its hint with its own name; a chosen button is told by its colour (0010);
 - messages at the top until Dismiss (Clear's has Undo beside it), never on
   a timer; text wraps, never "…";
 - the layout needs `LAYOUT_W` (400) points across; a layer row puts its
@@ -203,7 +220,7 @@ yellow, finished ones grey) and the **Energy** strip (the shape over two
 paces, layers' entry marks at the sides, the hold's place); **Evolution**
 (Shape, Panic; Pace, Change, Start, Peak, Feel, Variation); **Layers** (box,
 name, what it does and whether it plays, Channel, Octave, Level, a meter);
-**Recorder** (Record, Clear, Drag Out…, Insert; Place Take; what the take is;
+**Recorder** (Record, Clear, Drag Out…, Insert; Insert On, Place Take; what the take is;
 whether the helper is running); **MIDI** (Keys From, Held Keys, Sustain
 Pedal, Dynamics).
 
@@ -226,6 +243,7 @@ gmem slots, the same constants in the JSFX (`G_…`) and `me_place.lua`
 | 11 | request answered - **written last** | helper |
 | 12 | 1 saved, 2 inserted, < 0 could not | helper |
 | 13 | take length in QN | JSFX |
+| 16 | Insert On: 0 New Track, 1 Selected Track | JSFX |
 | 14 / 15 | the asking / answered plug-in (`inst_id`) | JSFX / helper |
 | 199, 200- | the answer's words, a character a slot | helper |
 | 1000- | messages: beat, status, data 1, data 2 | JSFX |
@@ -235,15 +253,20 @@ gmem slots, the same constants in the JSFX (`G_…`) and `me_place.lua`
   the helper and click again.
 - The JSFX shows an answer only for its own request number **and** its own
   `inst_id`; three seconds without one says the helper didn't answer.
-- **Which track**: the index from `get_host_placement` if that track has a
+- **Where Insert goes** ([0013](docs/decisions/0013-insert-never-on-its-own-track.md)):
+  never a track Midi Evolver hears. New Track: under its own (above, if that
+  is a folder's), else last. Selected Track: the first selected one it doesn't
+  hear, else it says what to select.
+- **Its own track**: the index from `get_host_placement` if that track has a
   Midi Evolver on it (main or input FX), else the one before (in case it
-  counts from 1), else the only track with one, else the selected track.
+  counts from 1), else the only track with one.
 - **Drag Out**: a `Midi Evolver` folder beside the saved project (else in
-  REAPER's resource folder, said so), `Midi Evolver YYYY-MM-DD HH.MM.SS.mid`,
+  REAPER's resource folder, said so), `Midi Evolver YYYY-MM-DD HH.MM.SS.mid`
+  (`(2)` and on if there is one already),
   format 0, 960 PPQ, the take's tempo and metre, whole bars long;
   `OpenMediaExplorer(path, false)` selects it there to drag.
 - **Insert**: `CreateNewMIDIItemInProj` in seconds, notes with noSort and one
-  `MIDI_Sort`, CCs, the take named, one undo block ("Midi Evolver: insert
+  `MIDI_Sort`, CCs and every other message, the take named, one undo block ("Midi Evolver: insert
   take"); Where Played at the take's QN, else at the edit cursor.
 - The script: `set_action_options(5)` (re-running stops it; its action
   shows on), `atexit` → `set_action_options(8)`.
@@ -251,7 +274,8 @@ gmem slots, the same constants in the JSFX (`G_…`) and `me_place.lua`
 ## 5. Conventions
 
 - **Run `tools/test.sh` after any change**, and `tools/demo.py` after a
-  musical one - read the notes, not only the counts.
+  musical one - read the notes, not only the counts. GitHub runs the same
+  tests on every pull request and on `main` (`.github/workflows/check.yml`).
 - **Prove a new check bites**: `python3 tools/bite.py engine|ui "what"
   "old" "new"` must say BIT. The session log lists what was bitten.
 - Every musical constant has its reason in a comment where it is set;
@@ -280,13 +304,18 @@ against the mock (the helper); only REAPER can confirm:
   which the MIDI is unaffected by but the live view could be;
 - that `OpenMediaExplorer` opens with the file selected and draggable on
   both Mac and Windows;
-- `set_action_options` showing the helper's action as on.
+- `set_action_options` showing the helper's action as on;
+- that a new track from `InsertTrackAtIndex` lands where Insert means it to,
+  folders included, and that undo takes track and item out together.
 
 ## 7. Where it stands
 
 | | |
 | --- | --- |
-| 1.0 | First version, 2026-10-21, on `claude/jsfx-evolving-midi-motion-x4zzwq`. Five layers, four shapes, the recorder, the helper. **Not yet run in REAPER.** |
+| 1.0 | First version, 2026-10-21. Five layers, four shapes, the recorder, the helper. **Not yet run in REAPER.** |
+| 1.1 | Kalibre's themes, and what a click changes fades (0010), 2026-12-22. **Not yet run in REAPER.** |
+| 1.3 | Twenty themes (1.2 had twenty-one, the same day), 2026-12-28. **Not yet run in REAPER.** |
+| 1.4, helper 1.1 | An outside review's bugs fixed (0011, 0012); Insert on its own track (0013), 2026-12-30. On ReaPack, and in Kalibre's `main` since its 1.1.12. **Not yet run in REAPER.** |
 
 **Ideas raised but not started** - the user decides which, if any: a scale
 or key to draw colour tones from instead of the held notes; more layers
@@ -294,13 +323,27 @@ or key to draw colour tones from instead of the held notes; more layers
 per-layer patterns to choose from (Cells' different "cells"); a latch, so a
 chord keeps evolving until the next is played; swing; articulation
 keyswitches per layer; the take as a ReaPack-free drag straight from the
-window if REAPER ever lets a JSFX start one.
+window if REAPER ever lets a JSFX start one. From the 2026-12-30 review:
+energy per layer (a steady bass under a growing
+top); freezing a layer; a bass that moves by the chord's own altered fifth or
+an inversion's root; a history of past holds; a file per layer.
 
 **Publishing a version to ReaPack**: commit and push the code; then add a
 new `<version>` to `index.xml` with every `<source>` pinned to that commit's
 hash, check each raw URL returns 200, and commit that separately. Never edit
 an existing `<version>`. Bump `version:` in the JSFX and `@version` in the
 helper to match.
+
+## Themes and fades
+
+The window is drawn in one of twenty themes, chosen in Options → Theme (0010),
+and what a click changes fades. The `kt_…` functions hold both. Colours stay
+written in the house scheme and are turned as they're set, so **every new
+`gfx_set` or `gfx_r = …` goes through the function that ends with
+`kt_turn()`**. `kt_begin()` starts a frame and `kt_end()` ends it; images 126
+and 127 are theirs. New sliders go after Theme and Fades. `kt_host` set by the
+host (Kalibre) means it does both itself. The code is the same in the whole
+family: change it everywhere or nowhere.
 
 ## The Ableton device (branch `ableton`)
 
@@ -313,5 +356,8 @@ helper to match.
 - **Not yet opened in Live.** Everything is tested against stand-ins for Max and the Live Object Model; say so rather than claim it works in Live.
 - **The device runs `Midi Evolver.jsfx` unchanged** on Middaw's EEL2 runtime, `@gfx` included (`ableton/kit/jsfx_device.js`, `gfx.js`): the window is the JSFX's own, on mgraphics. MIDI goes in and out on Max's JavaScript clock, every 4 ms, not on the audio thread. A JSFX feature the runtime lacks is a Middaw fix, then a copy.
 - `ableton/actions.js` is the helper script's half of the gmem protocol (Drag Out, Insert), answered from the Live set. It shares the bundle's scope with the device and writes the same slots the REAPER script does, so **a change to the protocol is a change in three places**: the JSFX, the REAPER script and `actions.js`.
+- **Insert On** in Live: New Track is beside the device's own; Selected Track is Live's selected one, never one with a Midi Evolver on it. The strip's button always makes a new track, because the strip shows only when the device's own track is selected. `takeNotes` in `actions.js` follows `notesOf` in `me_midi.lua`: change both.
+- `ableton/clock.js` counts Live's position by the clock between what Live tells, because the engine takes a step of 0.02 beats for a jump (0014). It is this device's own, not the kit's.
+- `ableton/look.js` sets `kt_host`, so the window has no themes or fades of its own in Live (0014).
 - The controls are the window's, not Live parameters, so they cannot be automated; they are saved with the set.
 - **The colours are Live's**: `ableton/kit/palette.js`, after Ableton Live 8's default theme (Starting Blocks' experiment of 18 September 2026, commit 2765b0a3): neutral greys, an amber accent, every word 7:1, ink on every button. `Palette.tone` translates the script's colours as the window draws: the house scheme's one for one, its yellow to the amber, any other grey made neutral at the same brightness, other colours left alone. So nothing in the script changes for Live, and a new house colour in it needs a line in `HOUSE`. `kit/test/palette_suite.js` (run by `tests/test_device.js`) holds the contrast. The REAPER version keeps the house scheme.
