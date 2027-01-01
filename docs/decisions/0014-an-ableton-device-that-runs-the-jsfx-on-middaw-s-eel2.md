@@ -1,4 +1,4 @@
-# 0010. An Ableton device that runs the JSFX on Middaw's EEL2
+# 0014. An Ableton device that runs the JSFX on Middaw's EEL2
 
 Taken 2026-11-10. Stands.
 
@@ -23,3 +23,11 @@ The user is moving from REAPER to Ableton Live and asked for every family REAPER
 The user asked for the Ableton versions to look like Ableton, and pointed to the Ableton-inspired scheme the family had tried: Starting Blocks' window themed after Live 8 on 18 September 2026 (commit 2765b0a3), neutral greys with a warm amber accent, replaced the same day by the yellow house scheme. The devices now draw in that scheme (`ableton/kit/palette.js`), with two changes so the family's rules hold: the chrome is #3E3E3E rather than #4A4A4A, because on the lighter grey a secondary word cannot reach 7:1 and still look secondary; and the buttons are light grey with dark ink, because light words on its #5E5E5E buttons reach only 5:1. The greys are neutral, as Live's are, not blue-shifted as the house scheme's.
 
 The window is the script's own and is not edited for Live. `Palette.tone` translates as it draws: the house scheme's colours one for one (each chosen so the pairs the script was checked for stay 7:1 and 3:1), its yellow and the shades made of it to the amber, any other grey made neutral at the same brightness (so a palette of its own keeps every contrast), and every other colour left as it is. The REAPER version keeps the house scheme. `kit/test/palette_suite.js` holds all of it, and was checked by breaking each rule.
+
+## 1 January 2027: 1.4
+
+This was 0010 on the `ableton` branch until `main`'s own 0010 to 0013 came in. The device went from 1.0 to 1.4, and three things were decided for Live:
+
+- **Insert On** (0013) means the same here. Selected Track is the track selected in Live, never one with a Midi Evolver on it, and an empty clip slot, so nothing is replaced. The strip's own button always makes a new track: the strip shows only while the device's own track is selected, so Selected Track could never work from it.
+- **Themes and fades** (0010) are left out: `ableton/look.js` sets `kt_host`, as in Transient Shuffler's device, and the palette turns the house scheme into Live's.
+- **Live's position is counted by the clock between what Live tells** (`ableton/clock.js`). Midi Evolver takes a position 0.02 beats from its own for a jump and starts its layers again. Told a position in steps of 20 to 150 ms, the device played up to four times as many notes. Whether Live tells it in steps is not known, as this has not run in Live; either way it now plays the same. It is beside the kit, not in it, because the other devices were not looked at.

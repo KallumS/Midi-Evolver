@@ -20,3 +20,8 @@ the standing rules; this holds the decisions behind them.
 | [0007](0007-the-take.md) | The take: the last hold kept by itself, Record to gather, never lost to a touch |
 | [0008](0008-the-window-follows-apples-guidelines.md) | The window follows Apple's guidelines, as the family's do |
 | [0009](0009-a-note-ended-before-it-sounds-is-not-played.md) | A note ended before it has sounded is not played |
+| [0010](0010-the-window-in-eleven-themes.md) | The window in eleven themes, what changes fades, and no bar under a chosen button |
+| [0011](0011-the-bass-takes-only-a-fifth-that-is-held.md) | The bass takes only a fifth that is held |
+| [0012](0012-a-take-is-never-lost-or-mixed.md) | A take is never lost, mixed or left unfinished |
+| [0013](0013-insert-never-on-its-own-track.md) | Insert never puts a take on Midi Evolver's own track |
+| [0014](0014-an-ableton-device-that-runs-the-jsfx-on-middaw-s-eel2.md) | An Ableton device that runs the JSFX on Middaw's EEL2 (0010 on this branch until 1 January 2027) |

@@ -11,7 +11,7 @@ Tools' *Time Macro* and *Time Micro*, done with MIDI only, so it plays
 whatever instruments you already have.
 
 Everything it plays is recorded. Drag the take into REAPER from the Media
-Explorer, or insert it straight onto the track.
+Explorer, or insert it straight onto a track of its own.
 
 ![Midi Evolver holding A minor, all five layers playing](docs/window-playing.png)
 
@@ -30,8 +30,9 @@ paste
 https://raw.githubusercontent.com/KallumS/Midi-Evolver/main/index.xml
 ```
 
-then *Extensions → ReaPack → Browse packages*, find **Midi Evolver** and
-install it. That gives you the JSFX and the helper script together.
+then *Extensions → ReaPack → Browse packages* and install **both** packages:
+**Midi Evolver** (the plug-in) and **Midi Evolver Helper** (the script that
+Drag Out and Insert need). Installing one does not install the other.
 
 **By hand**: copy `Midi Evolver.jsfx` into REAPER's `Effects` folder, and the
 three files in `reascripts/` into its `Scripts` folder (*Options → Show REAPER
@@ -83,7 +84,7 @@ a harp or a piano, each on its own MIDI channel.
 
 | Layer | What it plays |
 | --- | --- |
-| **Bass** | The lowest key, low down, struck once a bar, then on the half bar, then on every beat, with a fifth or an octave now and then. |
+| **Bass** | The lowest key, low down, struck once a bar, then on the half bar, then on every beat, with an octave now and then, or the fifth if you hold it. |
 | **Pad** | The chord held, voiced wide at the bottom and close at the top; its inner voices step one at a time, and it adds voices as it grows. |
 | **Pulse** | Repeated notes on a rhythm that fills in as the energy rises, its accents turning a step at a time. |
 | **Arpeggio** | A looping figure of 5 to 7 notes against a bar of 4, so it drifts against the bar. It speeds up from eighths to triplets to sixteenths and opens out from one octave to three as it grows. |
@@ -109,18 +110,30 @@ never F or B.
 
 Without doing anything, **your last hold is kept** as the take. Click
 **Record** to keep several holds in one take, with the pauses between, until
-you click **Recording** to stop. A recorded take stays until you drag it
-out, insert it, clear it or record again - a hold afterwards plays but does
-not replace it.
+you click **Recording** to stop. Click it while you are holding a chord and
+that hold is in the recording from its beginning. A recorded take stays until
+you clear it or record again, also after you drag it out or insert it - a
+hold afterwards plays but does not replace it. A take holds 100,000 messages,
+about forty minutes of all five layers; the window says when it is nearly
+full, and a full one ends with every note finished.
 
 - **Drag Out…** saves the take as a MIDI file and opens REAPER's **Media
   Explorer** with it selected. Drag it from there onto any track (or
   audition it there first). The files are kept in a *Midi Evolver* folder
   beside your project (in REAPER's own folder until the project is saved).
-- **Insert** puts the take on Midi Evolver's own track as a new MIDI item -
+- **Insert** puts the take on a track as a new MIDI item. **Insert On** says
+  which: *New Track* makes one beside Midi Evolver's, for you to put an
+  instrument on; *Selected Track* uses the track you have selected in REAPER,
+  so select the one with your instrument first. **Place Take** says when:
   *Where Played* (if REAPER was playing when you held the keys) or *At Edit
-  Cursor*, as **Place Take** says. One undo step.
-- **Clear** throws the take away; **Undo** beside its message brings it back.
+  Cursor*. One undo step.
+- **Clear** throws the take away; **Undo** beside its message brings it back,
+  even if you have played another hold since.
+
+A take never goes on Midi Evolver's own track: Midi Evolver would hear its
+notes as keys you are holding and make new music from them. The same happens
+if you move it there yourself, or if the track you select *sends* its MIDI to
+Midi Evolver's track, which Insert does not check.
 
 The take is saved with the project. Both buttons need the helper running;
 the window says so if it isn't.
@@ -136,6 +149,16 @@ Everything works from the keyboard: Tab and Shift+Tab move between controls
 arrows nudge a value (Shift for finer steps), Esc lets go. Messages appear at
 the top and stay until you dismiss them.
 
+- **Options → Theme**: the window in any of Kalibre's twenty colour themes:
+  Midnight Yellow (as it always was), Violet Lime, Crimson Night, Obsidian,
+  Silver Lagoon, Cobalt Flare, Emerald Glow, Ember Gold, Frostbite, Copper
+  Tide, Plum Gold, Pebble Lemon, Graphite Tangerine, Gunmetal Blue, Slate
+  Mint, Ink Azure, Chalk Apricot, Concrete Green, Steel Turquoise and Linen
+  Meadow. Silver Lagoon, Pebble Lemon, Chalk Apricot, Concrete Green and Linen
+  Meadow are the light ones.
+- What a click changes in the window passes from how it was to how it is,
+  instead of jumping. **Fades** in the same menu turns them off.
+
 The window follows Apple's Human Interface Guidelines as the rest of the
 family does - see [docs/apple-hig-review.md](docs/apple-hig-review.md).
 
@@ -143,8 +166,9 @@ family does - see [docs/apple-hig-review.md](docs/apple-hig-review.md).
 
 Everything here has been checked by running the real JSFX in
 [ysfx](https://github.com/JoepVanlier/ysfx) - the same EEL2 language and
-drawing REAPER uses - with 275 checks of what it plays and how its window
-behaves, and the helper script against a mocked REAPER (89 checks). **None
+drawing REAPER uses - with 330 checks of what it plays and how its window
+behaves, and the helper script against a mocked REAPER (130 checks), and a
+performance through both (11 checks). **None
 of it has been run inside REAPER yet.** The things only REAPER can confirm
 are listed in [CLAUDE.md](CLAUDE.md) under *Unverified in REAPER*.
 

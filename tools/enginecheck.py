@@ -5,6 +5,7 @@ ysfx (the EEL2 compiler REAPER uses) and reading the MIDI it sends.
 
     tools/build_host.sh                 # once: builds tools/build/host
     python3 tools/enginecheck.py        # every check
+    python3 tools/enginecheck.py --part take    # one part: music, take or keys
     python3 tools/enginecheck.py --jsfx copy.jsfx   # check another copy (tools/bite.py)
 
 Every check prints PASS or FAIL; the script exits non-zero if any failed.
@@ -20,6 +21,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 SR, BS = 48000, 256
+REC = 65536              # rec_base: where the take is
 FAILS, PASSES = [], []
 
 
@@ -647,15 +649,237 @@ def main_checks(host, jsfx):
     r.close()
 
 
+def take_checks(host, jsfx):
+    """What a take keeps, and that nothing a player does loses or mixes it."""
+    def run(**kw):
+        return Run(host, jsfx, **kw)
+
+    def take(r):
+        n = int(r.var("rec_n")["rec_n"])
+        m = r.mem(REC, n * 4) if n else []
+        return [tuple(m[i * 4:i * 4 + 4]) for i in range(n)]
+
+    def unpaired(t):
+        return hygiene([(b, int(s), int(d1), int(d2)) for b, s, d1, d2 in t])
+
+    layers_off = {9: 0, 10: 0, 11: 0, 12: 0, 13: 0}
+
+    print("\n-- Record while a chord is held --")
+    r = run(sliders=spread())
+    r.hold([60, 64, 67])
+    r.beats(2)
+    r.send("setvar rec_req 1")
+    r.beats(2)
+    r.release([60, 64, 67])
+    r.beats(1)
+    r.hold([62, 65, 69])
+    r.beats(2)
+    r.release([62, 65, 69])
+    r.beats(1)
+    r.send("setvar rec_req 1", "block 4")
+    kept = take(r)
+    v = r.var("take_kind", "take_ready", "take_len")
+    check(v["take_kind"] == 2 and v["take_ready"] == 1 and v["take_len"] > 7,
+          "Record clicked while a chord is held records that hold and the next", "%s" % v)
+    r.hold([48, 52, 55])
+    r.beats(1)
+    r.release([48, 52, 55])
+    r.beats(1)
+    check(kept and take(r) == kept, "... and the next chord after stopping leaves every message of it as it was")
+    # Record again in the middle of a hold that isn't kept: the recording waits for the next hold
+    r.hold([60, 64, 67])
+    r.beats(1)
+    r.send("setvar rec_req 1", "block 4")
+    check(take(r) == kept, "Record during a hold that isn't kept leaves the old recording until the next hold")
+    r.release([60, 64, 67])
+    r.beats(1)
+    r.hold([62, 65, 69])
+    r.beats(1)
+    r.release([62, 65, 69])
+    r.beats(1)
+    r.send("setvar rec_req 1", "block 4")
+    again = take(r)
+    check(again and again != kept and not any(unpaired(again)) and r.var("take_kind")["take_kind"] == 2,
+          "... which starts a new recording, whole")
+    r.close()
+
+    print("\n-- Held Keys Played: the take has your own notes --")
+    r = run(sliders={**layers_off, 30: 1})
+    r.hold([60])
+    r.send("block 2")          # the second key about 11 ms later, inside the 25 ms
+    r.hold([64], vel=90)
+    r.beats(1)
+    r.release([60, 64])
+    r.beats(1)
+    t = take(r)
+    ons = [e for e in t if int(e[1]) & 0xF0 == 0x90]
+    v = r.var("rec_notes")
+    check([e[2] for e in ons] == [60, 64] and v["rec_notes"] == 2 and not any(unpaired(t)),
+          "the keys that begin a hold are in the take, with their releases", "%s" % t)
+    sent = r.ev
+    s0 = sent[0][0]
+    check(len(t) == len(sent) and max(abs(a[0] - r.beat_of(b[0] - s0)) for a, b in zip(t, sent)) < 0.001,
+          "... spaced as they were played, the take beginning with the first key")
+    r.close()
+    r = run(sliders={**layers_off, 30: 1})
+    r.send("transport 1 8", "block 1")
+    beat0 = r.var("bt")["bt"]
+    r.hold([60])
+    r.beats(1)
+    r.release([60])
+    r.beats(1)
+    v = r.var("take_qn0")
+    check(abs(v["take_qn0"] - beat0) < 0.001, "while REAPER plays, the take is placed where the first key was struck",
+          "%.4f against %.4f" % (v["take_qn0"], beat0))
+    r.close()
+    r = run(sliders={**layers_off, 30: 1})
+    r.send("setvar rec_req 1", "block 1")
+    r.hold([60])
+    r.send("block 1")
+    r.release([60])
+    r.beats(1)
+    r.hold([64])
+    r.beats(1)
+    r.release([64])
+    r.beats(1)
+    r.send("setvar rec_req 1", "block 4")
+    t = take(r)
+    check([e[2] for e in t if int(e[1]) & 0xF0 == 0x90] == [60, 64] and not any(unpaired(t)),
+          "recording, a key let go before the chord settles is kept too", "%s" % t)
+    r.close()
+
+    print("\n-- a full take --")
+    r = run(sliders=spread({3: 100, 2: 1}))
+    r.send("setvar REC_MAX 300", "setvar rec_req 1")
+    r.hold([60, 64, 67])
+    r.bars(16)
+    t = take(r)
+    v = r.var("take_live", "take_ready", "rec_on", "take_len", "take_kind")
+    check(len(t) <= 300 and not any(unpaired(t)), "a take that fills up ends every note it holds",
+          "%d messages, %s" % (len(t), unpaired(t)))
+    check(v["take_live"] == 0 and v["take_ready"] == 1 and v["rec_on"] == 0 and v["take_kind"] == 2,
+          "... recording stops, and the take is kept", "%s" % v)
+    check(t and abs(v["take_len"] - t[-1][0]) < 0.001, "... as long as what it holds", "%.2f" % v["take_len"])
+    r.close()
+    r = run(sliders={**layers_off, 30: 1})
+    r.send("setvar REC_MAX 60", "setvar rec_req 1")
+    r.hold([60, 64, 67])
+    r.beats(0.5)
+    for i in range(80):
+        r.send("cc 74 %d" % i, "block 1")
+    t = take(r)
+    check(50 < len(t) <= 60 and not any(unpaired(t)), "... also when a controller fills it", "%d" % len(t))
+    r.close()
+
+
+def key_checks(host, jsfx):
+    """Keys, channels and the pedal, when a setting changes under them; the bass over altered chords."""
+    def run(**kw):
+        return Run(host, jsfx, **kw)
+
+    def silent(r):
+        return not hygiene(r.ev)[1] and r.var("holding")["holding"] == 0
+
+    print("\n-- changing the MIDI settings while playing --")
+    r = run()
+    r.hold([60, 64, 67], ch=1)
+    r.beats(1)
+    r.send("slider 29 2")
+    r.release([60, 64, 67], ch=1)
+    r.beats(1)
+    check(silent(r), "Keys From changed while a chord is held: letting go still stops it")
+    r.close()
+    r = run(sliders={29: 2})
+    r.hold([60], ch=1)
+    r.beats(1)
+    r.send("slider 29 0")
+    r.release([60], ch=1)
+    r.beats(1)
+    bad, still = hygiene(r.ev)
+    check(not bad and not still, "a key that passed straight through is released to the instrument, whatever Keys From says since",
+          "%s %s" % (bad, still))
+    r.close()
+    r = run(sliders={30: 1})
+    r.hold([60], ch=1)
+    r.hold([60], ch=2)
+    r.beats(1)
+    r.release([60], ch=1)
+    r.beats(1)
+    check(r.var("holding")["holding"] == 1, "one pitch held on two channels: letting one go leaves the other holding")
+    r.release([60], ch=2)
+    r.beats(1)
+    check(silent(r), "... and letting both go stops it")
+    r.close()
+    r = run()
+    r.hold([60, 64, 67])
+    r.send("cc 64 127")
+    r.beats(1)
+    r.release([60, 64, 67])
+    r.beats(1)
+    r.send("slider 29 2", "cc 64 0")
+    r.beats(1)
+    check(silent(r), "Keys From changed with the pedal down: lifting it still stops everything")
+    r.close()
+    r = run()
+    r.hold([60, 64, 67])
+    r.send("cc 64 127")
+    r.beats(1)
+    r.release([60, 64, 67])
+    r.beats(1)
+    r.send("slider 31 0")
+    r.beats(1)
+    check(silent(r), "Sustain Pedal set to Ignored lets go of what the pedal was holding")
+    r.close()
+    r = run(sliders={31: 0})
+    r.send("cc 64 127", "block 1", "slider 31 1", "cc 64 0", "block 1")
+    check([e[3] for e in r.ev if e[1] == 0xB0 and e[2] == 64] == [127, 0],
+          "a pedal that passed through is lifted for the instrument too")
+    r.close()
+    r = run(sliders={30: 1, 9: 0, 10: 0, 11: 0, 12: 0, 13: 0})
+    r.hold([60, 64])
+    r.beats(1)
+    r.send("slider 30 0")
+    r.release([60])
+    r.beats(0.5)
+    check((0, 60) not in hygiene(r.ev)[1], "Held Keys set to Muted: a key already sounding still ends when let go")
+    r.close()
+
+    print("\n-- the bass over every kind of chord --")
+    chords = {"augmented": (0, 4, 8), "diminished": (0, 3, 6), "diminished seventh": (0, 3, 6, 9),
+              "half diminished": (0, 3, 6, 10), "first inversion": (0, 3, 8), "minor, first inversion": (0, 4, 9),
+              "second inversion": (0, 5, 9), "seventh, third inversion": (0, 2, 6, 9), "flat fifth": (0, 4, 6)}
+    wrong = []
+    for nm, shape in chords.items():
+        keys = [60 + i for i in shape]
+        for seed in (1, 2):
+            r = run(sliders={4: 100, 3: 100, 8: 0, 6: 1, 7: seed, 10: 0, 11: 0, 12: 0, 13: 0})
+            r.hold(keys)
+            r.bars(16)
+            out = sorted({e[2] for e in r.ons() if e[2] % 12 not in {k % 12 for k in keys}})
+            if out:
+                wrong.append("%s: %s" % (nm, out))
+            r.close()
+    check(not wrong, "augmented, diminished and inverted chords: the bass plays only what is held", "; ".join(wrong))
+    r = run(sliders={4: 100, 3: 100, 8: 0, 6: 1, 7: 1, 10: 0, 11: 0, 12: 0, 13: 0})
+    r.hold([60, 64, 67])
+    r.bars(16)
+    check({e[2] % 12 for e in r.ons()} == {0, 7}, "... and over a plain chord it still has its fifth")
+    r.close()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--jsfx", default=os.path.join(ROOT, "Midi Evolver.jsfx"))
     ap.add_argument("--host", default=os.environ.get("MIDI_EVOLVER_HOST", os.path.join(HERE, "build", "host")))
+    parts = {"music": main_checks, "take": take_checks, "keys": key_checks}
+    ap.add_argument("--part", choices=sorted(parts), help="only these checks (tools/test.sh runs the parts side by side)")
     a = ap.parse_args()
     if not os.path.exists(a.host):
         print("no host at %s - run tools/build_host.sh" % a.host)
         sys.exit(2)
-    main_checks(a.host, a.jsfx)
+    for name, checks in parts.items():
+        if a.part in (None, name):
+            checks(a.host, a.jsfx)
     print("\n%d passed, %d failed" % (len(PASSES), len(FAILS)))
     sys.exit(1 if FAILS else 0)
 
