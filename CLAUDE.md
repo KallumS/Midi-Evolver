@@ -274,7 +274,8 @@ gmem slots, the same constants in the JSFX (`G_…`) and `me_place.lua`
 ## 5. Conventions
 
 - **Run `tools/test.sh` after any change**, and `tools/demo.py` after a
-  musical one - read the notes, not only the counts.
+  musical one - read the notes, not only the counts. GitHub runs the same
+  tests on every pull request and on `main` (`.github/workflows/check.yml`).
 - **Prove a new check bites**: `python3 tools/bite.py engine|ui "what"
   "old" "new"` must say BIT. The session log lists what was bitten.
 - Every musical constant has its reason in a comment where it is set;
@@ -314,7 +315,7 @@ against the mock (the helper); only REAPER can confirm:
 | 1.0 | First version, 2026-10-21. Five layers, four shapes, the recorder, the helper. **Not yet run in REAPER.** |
 | 1.1 | Kalibre's themes, and what a click changes fades (0010), 2026-12-22. **Not yet run in REAPER.** |
 | 1.3 | Twenty themes (1.2 had twenty-one, the same day), 2026-12-28. **Not yet run in REAPER.** |
-| 1.4, helper 1.1 | An outside review's bugs fixed (0011, 0012); Insert on its own track (0013), 2026-12-30. Publish the two together. **Not yet run in REAPER.** |
+| 1.4, helper 1.1 | An outside review's bugs fixed (0011, 0012); Insert on its own track (0013), 2026-12-30. On ReaPack, and in Kalibre's `main` since its 1.1.12. **Not yet run in REAPER.** |
 
 **Ideas raised but not started** - the user decides which, if any: a scale
 or key to draw colour tones from instead of the held notes; more layers
